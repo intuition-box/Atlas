@@ -70,6 +70,72 @@ function ConnectorSync() {
 }
 
 /* ────────────────────────────
+   WalletConnect Resume
+──────────────────────────── */
+
+/** The part of a WalletConnect provider needed to restart its relay socket. */
+type WalletConnectRelayHost = {
+  signer?: {
+    client?: {
+      core?: { relayer?: { restartTransport?: () => Promise<void> } };
+    };
+  };
+};
+
+/** Ignore brief tab switches; a frozen socket needs a real trip to another app. */
+const MIN_HIDDEN_MS_BEFORE_RESTART = 2_000;
+
+/**
+ * Reopens the WalletConnect relay socket when the page returns to the
+ * foreground.
+ *
+ * Approving a request means leaving the browser for the wallet app. Mobile
+ * browsers freeze the page meanwhile, and its relay socket dies without a
+ * close event. WalletConnect does not react to the page becoming visible
+ * again, so it keeps waiting on the dead socket and the wallet's response
+ * (a signature, a transaction hash) never arrives. Restarting the transport
+ * resubscribes and the relay delivers what was missed.
+ */
+function WalletConnectResume() {
+  const { connector, isConnected } = useAccount();
+
+  useEffect(() => {
+    if (!isConnected || !connector || connector.type !== "walletConnect") return;
+
+    let hiddenAt: number | null = null;
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt === null) return;
+      const hiddenFor = Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (hiddenFor < MIN_HIDDEN_MS_BEFORE_RESTART) return;
+
+      void (async () => {
+        try {
+          const provider = (await connector.getProvider()) as WalletConnectRelayHost;
+          const relayer = provider.signer?.client?.core?.relayer;
+          trace("relay:restart", { hiddenFor, available: Boolean(relayer?.restartTransport) }); // TEMPORARY
+          await relayer?.restartTransport?.();
+          trace("relay:restarted"); // TEMPORARY
+        } catch (error) {
+          // Offline or already reconnecting — WalletConnect retries on its own.
+          trace("relay:restart-error", { error: String(error).slice(0, 200) }); // TEMPORARY
+        }
+      })();
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [connector, isConnected]);
+
+  return null;
+}
+
+/* ────────────────────────────
    Provider
 ──────────────────────────── */
 
@@ -86,6 +152,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           })}
         >
           <ConnectorSync />
+          <WalletConnectResume />
           {children}
         </RainbowKitProvider>
       </QueryClientProvider>
