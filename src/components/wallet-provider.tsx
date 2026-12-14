@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { walletConfig } from "@/lib/intuition/wallet";
 import { setWalletClient } from "@/lib/intuition/client";
+import { trace } from "@/lib/intuition/trace";
 
 import "@rainbow-me/rainbowkit/styles.css";
 
@@ -49,6 +50,8 @@ function ConnectorSync() {
       try {
         const provider = await connector.getProvider();
         if (cancelled) return;
+        // TEMPORARY diagnostics — remove before merging.
+        trace("connector", { id: connector.id, type: connector.type, name: connector.name });
         setWalletClient({ address: address as `0x${string}`, provider });
       } catch (err) {
         // Provider unavailable — wallet may be locked or disconnected

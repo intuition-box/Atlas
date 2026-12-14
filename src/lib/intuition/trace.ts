@@ -1,0 +1,50 @@
+/**
+ * TEMPORARY wallet diagnostics — remove before merging.
+ *
+ * Buffers client-side wallet events and ships them to the server log so a
+ * mobile publish attempt can be followed without remote debugging.
+ */
+
+import { apiPost } from "@/lib/api/client";
+
+type TraceEvent = { t: number; event: string; data?: Record<string, unknown> };
+
+const buffer: TraceEvent[] = [];
+let timer: ReturnType<typeof setTimeout> | null = null;
+let flushing = false;
+
+async function flush(): Promise<void> {
+  timer = null;
+  if (flushing || buffer.length === 0) return;
+  flushing = true;
+  const events = buffer.splice(0, buffer.length);
+  try {
+    await apiPost(
+      "/api/debug/trace",
+      { ua: navigator.userAgent, events },
+      { maxRetries: 0, timeoutMs: 10_000 },
+    );
+  } catch {
+    // Diagnostics must never break the app.
+  } finally {
+    flushing = false;
+    if (buffer.length > 0 && !timer) timer = setTimeout(flush, 300);
+  }
+}
+
+/** Record a diagnostic event (client only; no-op on the server). */
+export function trace(event: string, data?: Record<string, unknown>): void {
+  if (typeof window === "undefined") return;
+  buffer.push({ t: Date.now(), event, data });
+  if (!timer) timer = setTimeout(flush, 300);
+}
+
+/** Short, safe description of an unknown error. */
+export function describeError(error: unknown): string {
+  if (error instanceof Error) return `${error.name}: ${error.message}`.slice(0, 400);
+  try {
+    return JSON.stringify(error).slice(0, 400);
+  } catch {
+    return String(error).slice(0, 400);
+  }
+}

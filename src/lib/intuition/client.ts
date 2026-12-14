@@ -81,6 +81,7 @@ import type {
 } from "./types";
 
 import { IntuitionError } from "./types";
+import { trace, describeError } from "./trace";
 
 
 /* ════════════════════════════════════════════════
@@ -108,10 +109,29 @@ export function setWalletClient(data: { address: Address; provider: unknown } | 
     return;
   }
 
+  // TEMPORARY diagnostics: trace every request sent to the wallet provider.
+  const rawProvider = data.provider as {
+    request: (args: { method: string; params?: unknown }) => Promise<unknown>;
+  };
+  const tracedProvider = {
+    request: async (args: { method: string; params?: unknown }) => {
+      const started = Date.now();
+      trace("rpc:start", { method: args.method, visibility: document.visibilityState });
+      try {
+        const result = await rawProvider.request(args);
+        trace("rpc:ok", { method: args.method, ms: Date.now() - started });
+        return result;
+      } catch (error) {
+        trace("rpc:error", { method: args.method, ms: Date.now() - started, error: describeError(error) });
+        throw error;
+      }
+    },
+  };
+
   _walletClientOverride = createWalletClient({
     account: data.address,
     chain: INTUITION_CHAIN,
-    transport: custom(data.provider as Parameters<typeof custom>[0]),
+    transport: custom(tracedProvider as Parameters<typeof custom>[0]),
   });
 }
 
@@ -364,7 +384,12 @@ export async function batchCreateAttestations(
   items: BatchMintItem[],
   options?: WalletRequestOptions,
 ): Promise<BatchMintResult> {
-  const gate = (label: string) => options?.beforeWalletRequest?.(label);
+  const gate = async (label: string) => {
+    trace("gate:wait", { label });
+    await options?.beforeWalletRequest?.(label);
+    trace("gate:released", { label, visibility: document.visibilityState });
+  };
+  trace("publish:start", { items: items.length });
 
   if (items.length === 0) {
     throw new IntuitionError("TRANSACTION_FAILED", "No items to mint");
@@ -426,6 +451,8 @@ export async function batchCreateAttestations(
         atomUrisToCreate.push(resolved.uri);
       }
     }
+
+    trace("publish:resolved", { atomUrisToCreate: atomUrisToCreate.length });
 
     // ── Step 4: Batch-create ALL missing atoms (0–1 signature per type) ──
     const missingAddresses = uniqueAddresses.filter(
@@ -591,6 +618,8 @@ export async function batchCreateAttestations(
       );
     }
 
+    trace("publish:balance-ok", { newTriples: newIndices.length, existing: existingIndices.size });
+
     // ── Step 6: Batch-create only NEW triples (0–1 signature) ──
     let triplesTxHash: `0x${string}` | null = null;
 
@@ -747,12 +776,15 @@ export async function batchCreateAttestations(
 
     const finalTxHash = triplesTxHash;
 
+    trace("publish:done", { tx: finalTxHash });
+
     return {
       atomsTxHash: atomsTxHash ?? finalTxHash,
       triplesTxHash: finalTxHash,
       items: resultItems,
     };
   } catch (error) {
+    trace("publish:error", { error: describeError(error) });
     throw mapError(error);
   }
 }
