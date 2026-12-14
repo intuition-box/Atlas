@@ -7,6 +7,7 @@ import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { Loader2, Wallet } from "lucide-react";
 
 import { apiGet, apiPost } from "@/lib/api/client";
+import { trace, describeError } from "@/lib/intuition/trace"; // TEMPORARY diagnostics
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EncryptedText } from "@/components/ui/encrypted-text";
@@ -116,12 +117,14 @@ export function WalletLinkSection() {
   const linkWallet = useCallback(async (addr: string) => {
     if (!mountedRef.current) return;
     setStatus({ type: "linking", message: "Requesting message…", address: addr });
+    trace("link:start", { visibility: document.visibilityState });
 
     // 1. Request message
     const msgResult = await apiPost<RequestMessageResponse>(
       "/api/wallet/request-message",
       { address: addr },
     );
+    trace("link:message", { ok: msgResult.ok, mounted: mountedRef.current });
     if (!msgResult.ok) {
       if (mountedRef.current) {
         setStatus({ type: "error", message: "Failed to request message", address: addr });
@@ -137,7 +140,9 @@ export function WalletLinkSection() {
     let signature: string;
     try {
       signature = await signMessage.mutateAsync({ message: msgResult.value.message });
-    } catch {
+      trace("link:signed", { mounted: mountedRef.current });
+    } catch (error) {
+      trace("link:sign-error", { error: describeError(error) });
       if (mountedRef.current) {
         setStatus({ type: "error", message: "Signing cancelled", address: addr });
       }
@@ -155,6 +160,7 @@ export function WalletLinkSection() {
       signature,
     });
 
+    trace("link:result", { ok: linkResult.ok, mounted: mountedRef.current, error: linkResult.ok ? undefined : describeError(linkResult.error) });
     if (!mountedRef.current) return;
 
     if (linkResult.ok) {

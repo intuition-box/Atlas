@@ -79,3 +79,85 @@ if (typeof window !== "undefined") {
     };
   }
 }
+
+/* ── Page lifecycle + raw provider tracing (TEMPORARY) ── */
+
+if (typeof window !== "undefined") {
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  trace("page:load", { navType: nav?.type, path: window.location.pathname });
+  document.addEventListener("visibilitychange", () => {
+    trace("page:visibility", { state: document.visibilityState, focus: document.hasFocus() });
+  });
+  window.addEventListener("online", () => trace("page:online"));
+  window.addEventListener("offline", () => trace("page:offline"));
+  window.addEventListener("pagehide", () => trace("page:hide"));
+}
+
+type TraceableProvider = {
+  request: (args: { method: string; params?: unknown }) => Promise<unknown>;
+  on?: (event: string, listener: (...args: unknown[]) => void) => void;
+  signer?: { client?: { core?: { relayer?: { on?: (e: string, l: () => void) => void; connected?: boolean } } } };
+  session?: { namespaces?: Record<string, { chains?: string[]; accounts?: string[]; methods?: string[] }> };
+  chainId?: unknown;
+  __atlasTraced?: boolean;
+};
+
+/** Patch a wallet provider in place so every request through it is traced. */
+export function traceProvider(input: unknown, label: string): void {
+  const provider = input as TraceableProvider | null;
+  if (!provider || typeof provider.request !== "function" || provider.__atlasTraced) return;
+  provider.__atlasTraced = true;
+
+  try {
+    const eip155 = provider.session?.namespaces?.eip155;
+    trace("provider:attach", {
+      label,
+      chainId: provider.chainId,
+      sessionChains: eip155?.chains,
+      sessionAccounts: eip155?.accounts?.map((a) => a.slice(0, 22)),
+      relayerConnected: provider.signer?.client?.core?.relayer?.connected,
+    });
+  } catch (error) {
+    trace("provider:attach-error", { error: describeError(error) });
+  }
+
+  const original = provider.request.bind(provider);
+  provider.request = async (args) => {
+    const quiet = args.method === "eth_chainId" || args.method === "eth_accounts";
+    const started = Date.now();
+    if (!quiet) {
+      trace("wc:start", {
+        method: args.method,
+        visibility: document.visibilityState,
+        focus: document.hasFocus(),
+        relayerConnected: provider.signer?.client?.core?.relayer?.connected,
+      });
+    }
+    try {
+      const result = await original(args);
+      if (!quiet) trace("wc:ok", { method: args.method, ms: Date.now() - started });
+      return result;
+    } catch (error) {
+      trace("wc:error", { method: args.method, ms: Date.now() - started, error: describeError(error) });
+      throw error;
+    }
+  };
+
+  for (const event of ["connect", "disconnect", "chainChanged", "accountsChanged", "session_delete", "session_event"]) {
+    try {
+      provider.on?.(event, (payload: unknown) => {
+        trace(`provider:${event}`, { payload: describeError(payload).slice(0, 120) });
+      });
+    } catch {
+      // ignore
+    }
+  }
+  const relayer = provider.signer?.client?.core?.relayer;
+  for (const event of ["relayer_connect", "relayer_disconnect", "relayer_transport_closed", "relayer_connection_stalled"]) {
+    try {
+      relayer?.on?.(event, () => trace(`relay:${event}`));
+    } catch {
+      // ignore
+    }
+  }
+}
