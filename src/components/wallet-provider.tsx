@@ -77,7 +77,18 @@ function ConnectorSync() {
 type WalletConnectRelayHost = {
   signer?: {
     client?: {
-      core?: { relayer?: { restartTransport?: () => Promise<void> } };
+      core?: {
+        relayer?: {
+          restartTransport?: () => Promise<void>;
+          transportOpen?: () => Promise<void>;
+          connected?: boolean;
+          connecting?: boolean;
+          connectionAttemptInProgress?: boolean;
+          transportExplicitlyClosed?: boolean;
+          subscriber?: { hasAnyTopics?: boolean };
+          logger?: { level?: string };
+        };
+      };
     };
   };
 };
@@ -118,9 +129,22 @@ function WalletConnectResume() {
         try {
           const provider = (await connector.getProvider()) as WalletConnectRelayHost;
           const relayer = provider.signer?.client?.core?.relayer;
-          trace("relay:restart", { hiddenFor, available: Boolean(relayer?.restartTransport) }); // TEMPORARY
+          // TEMPORARY diagnostics: relay state around the restart.
+          const relayState = () => ({
+            connected: relayer?.connected,
+            connecting: relayer?.connecting,
+            attemptInProgress: relayer?.connectionAttemptInProgress,
+            explicitlyClosed: relayer?.transportExplicitlyClosed,
+            hasAnyTopics: relayer?.subscriber?.hasAnyTopics,
+          });
+          if (relayer?.logger) relayer.logger.level = "debug";
+          trace("relay:restart", { hiddenFor, ...relayState() });
           await relayer?.restartTransport?.();
-          trace("relay:restarted"); // TEMPORARY
+          trace("relay:restarted", relayState());
+          if (relayer && !relayer.connected) {
+            await relayer.transportOpen?.();
+            trace("relay:opened", relayState());
+          }
         } catch (error) {
           // Offline or already reconnecting — WalletConnect retries on its own.
           trace("relay:restart-error", { error: String(error).slice(0, 200) }); // TEMPORARY

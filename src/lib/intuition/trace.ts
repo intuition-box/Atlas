@@ -59,8 +59,8 @@ if (typeof window !== "undefined") {
     // Storage unavailable — skip SDK logs.
   }
 
-  const interesting = /RCPMS|PlatfformManager|openDeeplink|deeplink|paused|resume/i;
-  for (const level of ["debug", "log"] as const) {
+  const interesting = /transport|relay|socket|stalled|subscrib|internet|interrupted|attempt/i;
+  for (const level of ["debug", "log", "info", "warn", "error"] as const) {
     const original = console[level].bind(console);
     console[level] = (...args: unknown[]) => {
       original(...args);
@@ -72,7 +72,9 @@ if (typeof window !== "undefined") {
           .replace(/color: [^;]+;?/g, "")
           .trim();
         // Truncated on purpose: full lines can carry channel ids and payloads.
-        if (text.includes("MM_SDK") && interesting.test(text)) trace("sdk", { line: text.slice(0, 170) });
+        if (interesting.test(text) && !text.includes("wallet-trace")) {
+          trace("console", { level, line: text.slice(0, 170) });
+        }
       } catch {
         // never break logging
       }
