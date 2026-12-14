@@ -111,7 +111,18 @@ function buildRainbowKitConnectors(walletConnectProjectId: string) {
         wallets: [safeWallet, rainbowWallet, baseAccount, metaMaskForPlatform, walletConnectWallet],
       },
     ],
-    { appName: "Atlas", projectId: walletConnectProjectId },
+    {
+      appName: "Atlas",
+      projectId: walletConnectProjectId,
+      walletConnectParameters: {
+        // wagmi treats a restored session as stale when the app's chain list
+        // differs from the chains recorded for that connector, and then
+        // disconnects it during reconnect. With a single fixed chain there is
+        // nothing to go stale, and the disconnect can leave a session that is
+        // no longer subscribed on the relay.
+        isNewChainsStale: false,
+      },
+    },
   );
 }
 

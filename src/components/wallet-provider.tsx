@@ -53,6 +53,11 @@ function ConnectorSync() {
         // TEMPORARY diagnostics — remove before merging.
         trace("connector", { id: connector.id, type: connector.type, name: connector.name });
         traceProvider(provider, connector.id);
+        if (connector.type === "walletConnect") {
+          void ensureSessionSubscribed(provider as WalletConnectRelayHost).catch((error) => {
+            trace("relay:ensure-error", { error: String(error).slice(0, 200) }); // TEMPORARY
+          });
+        }
         setWalletClient({ address: address as `0x${string}`, provider });
       } catch (err) {
         // Provider unavailable — wallet may be locked or disconnected
@@ -73,25 +78,43 @@ function ConnectorSync() {
    WalletConnect Resume
 ──────────────────────────── */
 
-/** The part of a WalletConnect provider needed to restart its relay socket. */
+/** The parts of a WalletConnect provider needed to keep its relay link healthy. */
 type WalletConnectRelayHost = {
+  session?: { topic?: string };
   signer?: {
     client?: {
       core?: {
         relayer?: {
           restartTransport?: () => Promise<void>;
-          transportOpen?: () => Promise<void>;
+          subscribe?: (topic: string) => Promise<unknown>;
           connected?: boolean;
-          connecting?: boolean;
-          connectionAttemptInProgress?: boolean;
-          transportExplicitlyClosed?: boolean;
-          subscriber?: { hasAnyTopics?: boolean };
-          logger?: { level?: string };
+          subscriber?: { topics?: string[]; hasAnyTopics?: boolean };
         };
       };
     };
   };
 };
+
+/**
+ * Make sure the relay delivers messages for the provider's active session.
+ *
+ * A restored session can end up without a relay subscription for its topic.
+ * Requests are still published — the wallet shows them — but its responses
+ * are never delivered, so every signature or transaction waits forever.
+ * Subscribing again makes the relay deliver them, including missed ones.
+ */
+async function ensureSessionSubscribed(provider: WalletConnectRelayHost): Promise<void> {
+  const topic = provider.session?.topic;
+  const relayer = provider.signer?.client?.core?.relayer;
+  if (!topic || !relayer?.subscribe) return;
+
+  const subscribed = relayer.subscriber?.topics?.includes(topic) ?? false;
+  trace("relay:ensure", { subscribed, connected: relayer.connected }); // TEMPORARY
+  if (subscribed) return;
+
+  await relayer.subscribe(topic);
+  trace("relay:resubscribed", { topics: relayer.subscriber?.topics?.length }); // TEMPORARY
+}
 
 /** Ignore brief tab switches; a frozen socket needs a real trip to another app. */
 const MIN_HIDDEN_MS_BEFORE_RESTART = 2_000;
@@ -129,22 +152,10 @@ function WalletConnectResume() {
         try {
           const provider = (await connector.getProvider()) as WalletConnectRelayHost;
           const relayer = provider.signer?.client?.core?.relayer;
-          // TEMPORARY diagnostics: relay state around the restart.
-          const relayState = () => ({
-            connected: relayer?.connected,
-            connecting: relayer?.connecting,
-            attemptInProgress: relayer?.connectionAttemptInProgress,
-            explicitlyClosed: relayer?.transportExplicitlyClosed,
-            hasAnyTopics: relayer?.subscriber?.hasAnyTopics,
-          });
-          if (relayer?.logger) relayer.logger.level = "debug";
-          trace("relay:restart", { hiddenFor, ...relayState() });
+          trace("relay:restart", { hiddenFor, connected: relayer?.connected }); // TEMPORARY
           await relayer?.restartTransport?.();
-          trace("relay:restarted", relayState());
-          if (relayer && !relayer.connected) {
-            await relayer.transportOpen?.();
-            trace("relay:opened", relayState());
-          }
+          await ensureSessionSubscribed(provider);
+          trace("relay:restarted", { connected: relayer?.connected }); // TEMPORARY
         } catch (error) {
           // Offline or already reconnecting — WalletConnect retries on its own.
           trace("relay:restart-error", { error: String(error).slice(0, 200) }); // TEMPORARY
