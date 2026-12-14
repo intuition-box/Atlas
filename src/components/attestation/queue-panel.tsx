@@ -16,6 +16,7 @@ import { userAttestationsPath } from "@/lib/routes";
 import { batchCreateAttestations } from "@/lib/intuition/client";
 import { INTUITION_CHAIN } from "@/lib/intuition/config";
 import { useEnsureIntuitionChain } from "@/hooks/use-ensure-intuition-chain";
+import { useWalletRequestGate } from "@/hooks/use-wallet-request-gate";
 import type { BatchMintItem } from "@/lib/intuition/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -150,6 +151,7 @@ export function AttestationQueuePanel() {
   const hasWallet = Boolean(viewerWallet);
   const { address: connectedAddress } = useAccount();
   const ensureIntuitionChain = useEnsureIntuitionChain();
+  const walletGate = useWalletRequestGate();
   const { openConnectModal } = useConnectModal();
 
   // Partition items: mintable (toUser has wallet) vs unmintable
@@ -211,8 +213,9 @@ export function AttestationQueuePanel() {
     setIsMinting(true);
     setError(null);
 
-    // Start looping mint sound
-    const loopControl = await sounds.loopMintAll();
+    // Start looping mint sound. Not awaited: starting audio can stall on
+    // mobile browsers, and publishing must not wait on it.
+    const loopControl = sounds.loopMintAll();
     let success = false;
 
     try {
@@ -232,6 +235,7 @@ export function AttestationQueuePanel() {
       const result = await batchCreateAttestations(
         viewerWallet as Address,
         batchItems,
+        { beforeWalletRequest: walletGate.gate },
       );
 
       // Persist mint results to DB
@@ -270,7 +274,7 @@ export function AttestationQueuePanel() {
       const message = err instanceof Error ? err.message : "Publishing failed";
       setError(message);
     } finally {
-      loopControl.stop();
+      void loopControl.then((control) => control.stop());
       if (success) sounds.mint();
       setIsMinting(false);
     }
@@ -365,6 +369,11 @@ export function AttestationQueuePanel() {
                 {unmintableCount} item{unmintableCount !== 1 ? "s" : ""} will be skipped (recipient has no wallet)
               </p>
             )}
+            {walletGate.pending && (
+              <p role="status" className="text-xs text-muted-foreground text-center">
+                Ready: {walletGate.pending.label}. Tap “Confirm in wallet” to open your wallet app.
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <Button
                 variant="destructive"
@@ -375,10 +384,14 @@ export function AttestationQueuePanel() {
               </Button>
               <Button
                 variant="positive"
-                onClick={handleMintAll}
-                disabled={isActing || !hasWallet || mintable.length === 0}
+                onClick={walletGate.pending ? walletGate.confirm : handleMintAll}
+                disabled={
+                  !walletGate.pending && (isActing || !hasWallet || mintable.length === 0)
+                }
               >
-                {isMinting ? (
+                {walletGate.pending ? (
+                  "Confirm in wallet"
+                ) : isMinting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
                     Publishing…
