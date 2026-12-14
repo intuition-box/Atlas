@@ -17,8 +17,16 @@ import {
   createConfig,
 } from "wagmi";
 import { injected, coinbaseWallet } from "wagmi/connectors";
-import { getDefaultConfig } from "@rainbow-me/rainbowkit";
+import { connectorsForWallets, getWalletConnectConnector } from "@rainbow-me/rainbowkit";
+import {
+  baseAccount,
+  metaMaskWallet,
+  rainbowWallet,
+  safeWallet,
+  walletConnectWallet,
+} from "@rainbow-me/rainbowkit/wallets";
 import { INTUITION_CHAIN } from "@/lib/intuition/config";
+import { isMobileBrowserWithoutWallet } from "@/lib/intuition/platform";
 
 /* ────────────────────────────
    Chain Definition
@@ -66,16 +74,56 @@ function buildConnectors() {
   return [injected(), coinbaseWallet({ appName: "Atlas" })];
 }
 
+/**
+ * MetaMask, connected over WalletConnect in mobile browsers.
+ *
+ * RainbowKit's MetaMask wallet uses the MetaMask SDK on mobile. After a page
+ * reload the SDK restores the account but reports its provider as
+ * disconnected, and in that state it silently skips opening the MetaMask app
+ * for transaction requests — the request is never shown to the user.
+ *
+ * WalletConnect sessions survive reloads, and requests are queued on the
+ * relay, so they still show up in MetaMask even when the app has to be opened
+ * by hand. Desktop and wallet in-app browsers keep RainbowKit's default.
+ */
+const metaMaskForPlatform: typeof metaMaskWallet = (params) => {
+  const wallet = metaMaskWallet(params);
+  if (!isMobileBrowserWithoutWallet()) return wallet;
+
+  return {
+    ...wallet,
+    mobile: {
+      getUri: (uri: string) => `metamask://wc?uri=${encodeURIComponent(uri)}`,
+    },
+    createConnector: getWalletConnectConnector({
+      projectId: params.projectId,
+      walletConnectParameters: params.walletConnectParameters,
+    }),
+  };
+};
+
+/** RainbowKit wallet connectors (same list as RainbowKit's default). */
+function buildRainbowKitConnectors(walletConnectProjectId: string) {
+  return connectorsForWallets(
+    [
+      {
+        groupName: "Popular",
+        wallets: [safeWallet, rainbowWallet, baseAccount, metaMaskForPlatform, walletConnectWallet],
+      },
+    ],
+    { appName: "Atlas", projectId: walletConnectProjectId },
+  );
+}
+
 /* ────────────────────────────
    Wagmi Config
 ──────────────────────────── */
 
 export const walletConfig = projectId
-  ? getDefaultConfig({
-      appName: "Atlas",
-      projectId,
+  ? createConfig({
       chains,
       transports,
+      connectors: buildRainbowKitConnectors(projectId),
       ssr: true,
     })
   : createConfig({

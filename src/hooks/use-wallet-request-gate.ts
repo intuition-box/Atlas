@@ -2,28 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { isMobileBrowserWithoutWallet } from "@/lib/intuition/platform";
 import { IntuitionError } from "@/lib/intuition/types";
-
-/**
- * True when wallet requests have to leave the browser for a wallet app:
- * a phone or tablet browser with no injected provider.
- *
- * Wallet in-app browsers inject a provider and prompt in place, and desktop
- * wallets prompt in an extension or via QR code, so neither needs a tap.
- */
-function walletRequestsNeedTap(): boolean {
-  if (typeof window === "undefined") return false;
-
-  const ua = navigator.userAgent;
-  const isMobile =
-    /Android|iPhone|iPad|iPod/i.test(ua) ||
-    // iPadOS reports a desktop user agent
-    (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
-
-  const hasInjectedProvider = "ethereum" in window && Boolean(window.ethereum);
-
-  return isMobile && !hasInjectedProvider;
-}
 
 type PendingRequest = { label: string };
 
@@ -44,7 +24,7 @@ export function useWalletRequestGate() {
   const settleRef = useRef<{ resolve: () => void; reject: (reason: unknown) => void } | null>(null);
 
   const gate = useCallback((label: string): Promise<void> => {
-    if (!walletRequestsNeedTap()) return Promise.resolve();
+    if (!isMobileBrowserWithoutWallet()) return Promise.resolve();
 
     return new Promise<void>((resolve, reject) => {
       settleRef.current = { resolve, reject };
