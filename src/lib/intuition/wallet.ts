@@ -16,7 +16,7 @@ import {
   fallback,
   createConfig,
 } from "wagmi";
-import { injected, coinbaseWallet, walletConnect } from "wagmi/connectors";
+import { injected, coinbaseWallet } from "wagmi/connectors";
 import { getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { INTUITION_CHAIN } from "@/lib/intuition/config";
 
@@ -55,21 +55,15 @@ const projectId =
     ? process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID
     : undefined;
 
+/**
+ * Fallback connectors, used only when no WalletConnect project ID is set.
+ *
+ * Without a project ID there is no WalletConnect, so mobile browsers (which
+ * have no injected provider) can only connect from inside a wallet's in-app
+ * browser. Set NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID to enable mobile wallets.
+ */
 function buildConnectors() {
-  const connectors = [
-    injected(),
-    coinbaseWallet({ appName: "Atlas" }),
-  ];
-
-  if (projectId) {
-    connectors.push(
-      walletConnect({
-        projectId,
-      })
-    );
-  }
-
-  return connectors;
+  return [injected(), coinbaseWallet({ appName: "Atlas" })];
 }
 
 /* ────────────────────────────
