@@ -48,3 +48,34 @@ export function describeError(error: unknown): string {
     return String(error).slice(0, 400);
   }
 }
+
+/* ── Capture the MetaMask SDK's own debug output (TEMPORARY) ── */
+
+if (typeof window !== "undefined") {
+  try {
+    // The SDK logs through the `debug` package, enabled via localStorage.
+    window.localStorage.setItem("debug", "MM_SDK");
+  } catch {
+    // Storage unavailable — skip SDK logs.
+  }
+
+  const interesting = /RCPMS|PlatfformManager|openDeeplink|deeplink|paused|resume/i;
+  for (const level of ["debug", "log"] as const) {
+    const original = console[level].bind(console);
+    console[level] = (...args: unknown[]) => {
+      original(...args);
+      try {
+        const text = args
+          .filter((a) => typeof a === "string")
+          .join(" ")
+          .replace(/%c/g, "")
+          .replace(/color: [^;]+;?/g, "")
+          .trim();
+        // Truncated on purpose: full lines can carry channel ids and payloads.
+        if (text.includes("MM_SDK") && interesting.test(text)) trace("sdk", { line: text.slice(0, 170) });
+      } catch {
+        // never break logging
+      }
+    };
+  }
+}

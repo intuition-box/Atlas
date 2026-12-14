@@ -112,11 +112,25 @@ export function setWalletClient(data: { address: Address; provider: unknown } | 
   // TEMPORARY diagnostics: trace every request sent to the wallet provider.
   const rawProvider = data.provider as {
     request: (args: { method: string; params?: unknown }) => Promise<unknown>;
+    isConnected?: () => boolean;
+    isMetaMask?: boolean;
+    getChainId?: () => unknown;
   };
   const tracedProvider = {
     request: async (args: { method: string; params?: unknown }) => {
       const started = Date.now();
-      trace("rpc:start", { method: args.method, visibility: document.visibilityState });
+      let providerState: Record<string, unknown> = {};
+      try {
+        providerState = {
+          isConnected: rawProvider.isConnected?.(),
+          isMetaMask: rawProvider.isMetaMask,
+          chainId: rawProvider.getChainId?.(),
+          userActive: navigator.userActivation?.isActive,
+        };
+      } catch (error) {
+        providerState = { stateError: describeError(error) };
+      }
+      trace("rpc:start", { method: args.method, visibility: document.visibilityState, ...providerState });
       try {
         const result = await rawProvider.request(args);
         trace("rpc:ok", { method: args.method, ms: Date.now() - started });
