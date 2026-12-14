@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useAccount, useSwitchChain, useChainId } from "wagmi";
+import { useAccount } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { CheckCircle, Loader2, X, Wallet } from "lucide-react";
 import { type Address, parseEther } from "viem";
@@ -15,6 +15,7 @@ import { sounds } from "@/lib/sounds";
 import { userAttestationsPath } from "@/lib/routes";
 import { batchCreateAttestations } from "@/lib/intuition/client";
 import { INTUITION_CHAIN } from "@/lib/intuition/config";
+import { useEnsureIntuitionChain } from "@/hooks/use-ensure-intuition-chain";
 import type { BatchMintItem } from "@/lib/intuition/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -148,8 +149,7 @@ export function AttestationQueuePanel() {
   const viewerWallet = session?.user?.walletAddress ?? null;
   const hasWallet = Boolean(viewerWallet);
   const { address: connectedAddress } = useAccount();
-  const chainId = useChainId();
-  const { switchChainAsync } = useSwitchChain();
+  const ensureIntuitionChain = useEnsureIntuitionChain();
   const { openConnectModal } = useConnectModal();
 
   // Partition items: mintable (toUser has wallet) vs unmintable
@@ -198,10 +198,9 @@ export function AttestationQueuePanel() {
       return;
     }
 
-    // Always request chain switch — wagmi's useChainId() can be stale
-    // when multiple wallet extensions are installed
+    // Switch to the Intuition chain only if the wallet is not already on it
     try {
-      await switchChainAsync({ chainId: INTUITION_CHAIN.id });
+      await ensureIntuitionChain();
     } catch {
       setError(
           `Switch your wallet to ${INTUITION_CHAIN.name} and try again.`,
