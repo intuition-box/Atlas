@@ -17,7 +17,10 @@ import { ATTESTATION_TYPES, ATTESTATION_TYPE_LIST, isEndorsementType, getAttribu
 import { sounds } from "@/lib/sounds"
 import { batchCreateAttestations, withdrawAttestations } from "@/lib/intuition/client"
 import { INTUITION_CHAIN, getExplorerTxUrl } from "@/lib/intuition/config"
-import { useEnsureIntuitionChain } from "@/hooks/use-ensure-intuition-chain"
+import {
+  INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
+  useEnsureIntuitionChain,
+} from "@/hooks/use-ensure-intuition-chain"
 import { useWalletRequestGate } from "@/hooks/use-wallet-request-gate"
 import type { BatchMintItem, BatchWithdrawItem } from "@/lib/intuition/types"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
@@ -613,7 +616,7 @@ export default function AttestationsPage() {
     try {
       await ensureIntuitionChain()
     } catch {
-      setMintError(`Switch your wallet to ${INTUITION_CHAIN.name} and try again.`)
+      setMintError(INTUITION_CHAIN_UNAVAILABLE_MESSAGE)
       return
     }
 
@@ -679,7 +682,7 @@ export default function AttestationsPage() {
     try {
       await ensureIntuitionChain()
     } catch {
-      setMintError(`Switch your wallet to ${INTUITION_CHAIN.name} and try again.`)
+      setMintError(INTUITION_CHAIN_UNAVAILABLE_MESSAGE)
       return
     }
 

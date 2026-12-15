@@ -15,7 +15,10 @@ import { sounds } from "@/lib/sounds";
 import { userAttestationsPath } from "@/lib/routes";
 import { batchCreateAttestations } from "@/lib/intuition/client";
 import { INTUITION_CHAIN } from "@/lib/intuition/config";
-import { useEnsureIntuitionChain } from "@/hooks/use-ensure-intuition-chain";
+import {
+  INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
+  useEnsureIntuitionChain,
+} from "@/hooks/use-ensure-intuition-chain";
 import { useWalletRequestGate } from "@/hooks/use-wallet-request-gate";
 import type { BatchMintItem } from "@/lib/intuition/types";
 import { Button } from "@/components/ui/button";
@@ -205,7 +208,7 @@ export function AttestationQueuePanel() {
       await ensureIntuitionChain();
     } catch {
       setError(
-          `Switch your wallet to ${INTUITION_CHAIN.name} and try again.`,
+          INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
         );
         return;
     }

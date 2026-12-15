@@ -6,6 +6,17 @@ import { useAccount, useSwitchChain } from "wagmi";
 import { INTUITION_CHAIN } from "@/lib/intuition/config";
 
 /**
+ * Shown when the wallet cannot be moved to the Intuition chain.
+ *
+ * The usual cause on mobile is a wallet that does not know the network: over
+ * WalletConnect the session then excludes it and neither a switch nor an
+ * add-network request can succeed until the user adds it and reconnects.
+ */
+export const INTUITION_CHAIN_UNAVAILABLE_MESSAGE =
+  `Your wallet could not switch to ${INTUITION_CHAIN.name}. ` +
+  `Add the network in your wallet (chain ID ${INTUITION_CHAIN.id}), reconnect, and try again.`;
+
+/**
  * Returns a function that makes sure the connected wallet is on the
  * Intuition chain, requesting a switch only when it is actually needed.
  *
