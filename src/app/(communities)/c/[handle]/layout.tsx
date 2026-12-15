@@ -170,12 +170,14 @@ function CommunityLayoutShell({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      {/* Floating toolbar — appears at top-center after header fades */}
+      {/* Floating toolbar — appears at top-center after header fades.
+          Below md it sits under the global top bar (logo menu + controls),
+          which leaves no room for it on the same row. */}
       <AnimatePresence>
         {isToolbarOnly && headerFaded && navVisible && (
           <motion.div
             key="floating-toolbar"
-            className="pointer-events-none fixed inset-x-0 top-0 z-40"
+            className="pointer-events-none fixed inset-x-0 top-12 z-40 md:top-0"
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
