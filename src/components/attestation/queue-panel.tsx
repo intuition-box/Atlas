@@ -19,6 +19,7 @@ import {
   INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
   useEnsureIntuitionChain,
 } from "@/hooks/use-ensure-intuition-chain";
+import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice";
 import { useWalletRequestGate } from "@/hooks/use-wallet-request-gate";
 import type { BatchMintItem } from "@/lib/intuition/types";
 import { Button } from "@/components/ui/button";
@@ -154,6 +155,7 @@ export function AttestationQueuePanel() {
   const hasWallet = Boolean(viewerWallet);
   const { address: connectedAddress } = useAccount();
   const ensureIntuitionChain = useEnsureIntuitionChain();
+  const walletNotice = useWalletIntuitionNotice();
   const walletGate = useWalletRequestGate();
   const { openConnectModal } = useConnectModal();
 
@@ -208,7 +210,7 @@ export function AttestationQueuePanel() {
       await ensureIntuitionChain();
     } catch {
       setError(
-          INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
+          walletNotice ?? INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
         );
         return;
     }
@@ -366,6 +368,9 @@ export function AttestationQueuePanel() {
               <p className="text-sm text-warning-foreground/70 text-center">
                 Link a wallet in Settings to publish attestations onchain.
               </p>
+            )}
+            {walletNotice && hasWallet && !error && (
+              <p className="text-sm text-warning-foreground/70 text-center">{walletNotice}</p>
             )}
             {unmintableCount > 0 && hasWallet && (
               <p className="text-xs text-muted-foreground text-center">

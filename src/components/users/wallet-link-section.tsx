@@ -7,6 +7,8 @@ import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { Loader2, Wallet } from "lucide-react";
 import { toHex } from "viem";
 
+import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice";
+
 import { apiGet, apiPost } from "@/lib/api/client";
 import { trace, describeError } from "@/lib/intuition/trace"; // TEMPORARY diagnostics
 import { Button } from "@/components/ui/button";
@@ -94,6 +96,7 @@ function isUserRejection(error: unknown): boolean {
 export function WalletLinkSection() {
   const { data: session, update: refreshSession } = useSession();
   const { address: connectedAddress, isConnected, connector } = useAccount();
+  const walletNotice = useWalletIntuitionNotice();
   const signMessage = useSignMessage();
   const disconnectWallet = useDisconnect();
   const { openConnectModal } = useConnectModal();
@@ -415,6 +418,12 @@ export function WalletLinkSection() {
               </div>
             ) : null}
           </div>
+
+          {walletNotice ? (
+            <p role="status" className="text-xs text-warning-foreground/70">
+              {walletNotice}
+            </p>
+          ) : null}
         </div>
       </CardContent>
     </Card>

@@ -21,6 +21,7 @@ import {
   INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
   useEnsureIntuitionChain,
 } from "@/hooks/use-ensure-intuition-chain"
+import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice"
 import { useWalletRequestGate } from "@/hooks/use-wallet-request-gate"
 import type { BatchMintItem, BatchWithdrawItem } from "@/lib/intuition/types"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
@@ -539,6 +540,7 @@ export default function AttestationsPage() {
   const viewerWallet = session?.user?.walletAddress ?? null
   const { address: connectedAddress } = useAccount()
   const ensureIntuitionChain = useEnsureIntuitionChain()
+  const walletNotice = useWalletIntuitionNotice()
   const walletGate = useWalletRequestGate()
   const beforeWalletRequest = walletGate.gate
   const { openConnectModal } = useConnectModal()
@@ -616,7 +618,7 @@ export default function AttestationsPage() {
     try {
       await ensureIntuitionChain()
     } catch {
-      setMintError(INTUITION_CHAIN_UNAVAILABLE_MESSAGE)
+      setMintError(walletNotice ?? INTUITION_CHAIN_UNAVAILABLE_MESSAGE)
       return
     }
 
@@ -652,7 +654,7 @@ export default function AttestationsPage() {
       const message = err instanceof Error ? err.message : "Withdrawal failed"
       setMintError(message)
     }
-  }, [viewerWallet, connectedAddress, ensureIntuitionChain, openConnectModal])
+  }, [viewerWallet, connectedAddress, ensureIntuitionChain, walletNotice, openConnectModal])
 
   // Real on-chain minting — same flow as the cart panel
   const handleMintAll = React.useCallback(async () => {
@@ -682,7 +684,7 @@ export default function AttestationsPage() {
     try {
       await ensureIntuitionChain()
     } catch {
-      setMintError(INTUITION_CHAIN_UNAVAILABLE_MESSAGE)
+      setMintError(walletNotice ?? INTUITION_CHAIN_UNAVAILABLE_MESSAGE)
       return
     }
 
@@ -767,7 +769,7 @@ export default function AttestationsPage() {
       if (success) sounds.mint()
       setIsMinting(false)
     }
-  }, [localItems, viewerId, viewerWallet, connectedAddress, ensureIntuitionChain, beforeWalletRequest, openConnectModal, isMinting, onItemMinted])
+  }, [localItems, viewerId, viewerWallet, connectedAddress, ensureIntuitionChain, walletNotice, beforeWalletRequest, openConnectModal, isMinting, onItemMinted])
 
   const activeFilters = hasActiveFilters(filters)
   const items = localItems
