@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { walletConfig } from "@/lib/intuition/wallet";
 import { setWalletClient } from "@/lib/intuition/client";
+import { trace, traceProvider } from "@/lib/intuition/trace";
 
 import "@rainbow-me/rainbowkit/styles.css";
 
@@ -49,9 +50,13 @@ function ConnectorSync() {
       try {
         const provider = await connector.getProvider();
         if (cancelled) return;
+        // TEMPORARY diagnostics — remove before merging.
+        trace("connector", { id: connector.id, type: connector.type, name: connector.name });
+        traceProvider(provider, connector.id);
         if (connector.type === "walletConnect") {
-          // Best effort: WalletConnect retries on its own if this fails.
-          void ensureSessionSubscribed(provider as WalletConnectRelayHost).catch(() => {});
+          void ensureSessionSubscribed(provider as WalletConnectRelayHost).catch((error) => {
+            trace("relay:ensure-error", { error: String(error).slice(0, 200) }); // TEMPORARY
+          });
         }
         setWalletClient({ address: address as `0x${string}`, provider });
       } catch (err) {
@@ -82,7 +87,8 @@ type WalletConnectRelayHost = {
         relayer?: {
           restartTransport?: () => Promise<void>;
           subscribe?: (topic: string) => Promise<unknown>;
-          subscriber?: { topics?: string[] };
+          connected?: boolean;
+          subscriber?: { topics?: string[]; hasAnyTopics?: boolean };
         };
       };
     };
@@ -103,9 +109,11 @@ async function ensureSessionSubscribed(provider: WalletConnectRelayHost): Promis
   if (!topic || !relayer?.subscribe) return;
 
   const subscribed = relayer.subscriber?.topics?.includes(topic) ?? false;
+  trace("relay:ensure", { subscribed, connected: relayer.connected }); // TEMPORARY
   if (subscribed) return;
 
   await relayer.subscribe(topic);
+  trace("relay:resubscribed", { topics: relayer.subscriber?.topics?.length }); // TEMPORARY
 }
 
 /** Ignore brief tab switches; a frozen socket needs a real trip to another app. */
@@ -144,10 +152,13 @@ function WalletConnectResume() {
         try {
           const provider = (await connector.getProvider()) as WalletConnectRelayHost;
           const relayer = provider.signer?.client?.core?.relayer;
+          trace("relay:restart", { hiddenFor, connected: relayer?.connected }); // TEMPORARY
           await relayer?.restartTransport?.();
           await ensureSessionSubscribed(provider);
-        } catch {
+          trace("relay:restarted", { connected: relayer?.connected }); // TEMPORARY
+        } catch (error) {
           // Offline or already reconnecting — WalletConnect retries on its own.
+          trace("relay:restart-error", { error: String(error).slice(0, 200) }); // TEMPORARY
         }
       })();
     };
