@@ -1,8 +1,8 @@
 "use client"
 
-import { useMemo } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { useSession } from "next-auth/react"
-import { ArrowUpRight, Wallet } from "lucide-react"
+import { ArrowUpRight, Check, Copy, Wallet } from "lucide-react"
 
 import { AttestationButtons } from "@/components/attestation/buttons"
 import { useTourTrigger } from "@/hooks/use-tour-trigger"
@@ -55,6 +55,83 @@ function safeUrl(input: string): string | null {
 /** Strips protocol and trailing slash for display (e.g. "https://wave.so/" -> "wave.so"). */
 function displayUrl(input: string): string {
   return input.replace(/^https?:\/\//i, "").replace(/\/+$/, "")
+}
+
+/** Copy text to the clipboard, falling back to a hidden textarea where the API is unavailable. */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    // Fall through to the legacy path (e.g. insecure context, denied permission).
+  }
+
+  const textarea = document.createElement("textarea")
+  textarea.value = text
+  textarea.setAttribute("readonly", "")
+  textarea.style.position = "fixed"
+  textarea.style.opacity = "0"
+  document.body.appendChild(textarea)
+  textarea.select()
+  try {
+    return document.execCommand("copy")
+  } catch {
+    return false
+  } finally {
+    document.body.removeChild(textarea)
+  }
+}
+
+/** Linked wallet card: shows the shortened address, copies the full one on tap. */
+function WalletCard({ address }: { address: string }) {
+  const [copied, setCopied] = useState(false)
+  const resetRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => () => {
+    if (resetRef.current) clearTimeout(resetRef.current)
+  }, [])
+
+  async function handleCopy() {
+    if (!(await copyText(address))) return
+    setCopied(true)
+    if (resetRef.current) clearTimeout(resetRef.current)
+    resetRef.current = setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      title={address}
+      aria-label={copied ? "Wallet address copied" : `Copy wallet address ${address}`}
+      className="group rounded-lg border border-border/60 p-3 text-left text-sm transition-colors hover:border-accent/20 hover:text-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+    >
+      <h2 className="mb-3 flex items-center justify-between text-xs font-medium text-muted-foreground group-hover:text-accent">
+        Wallet
+        <span aria-live="polite" className={copied ? "text-emerald-500" : undefined}>
+          {copied ? "Copied" : null}
+        </span>
+      </h2>
+      <div className="flex items-center gap-2">
+        <Wallet className="size-4 shrink-0 text-muted-foreground group-hover:text-accent" />
+        <span className="font-mono text-sm">
+          <EncryptedText
+            text={truncateAddress(address)}
+            revealDelayMs={40}
+            flipDelayMs={30}
+            className="inline"
+          />
+        </span>
+        {copied ? (
+          <Check className="ml-auto size-4 shrink-0 text-emerald-500" />
+        ) : (
+          <Copy className="ml-auto size-4 shrink-0 text-muted-foreground group-hover:text-accent" />
+        )}
+      </div>
+    </button>
+  )
 }
 
 function truncateAddress(address: string) {
@@ -190,20 +267,7 @@ function SocialsCard({ user }: { user: UserData["user"] }) {
           )}
 
           {wallets.map((addr) => (
-            <div key={addr} className="rounded-lg border border-border/60 p-3 text-sm">
-              <h2 className="text-xs font-medium text-muted-foreground mb-3">Wallet</h2>
-              <div className="flex items-center gap-2">
-                <Wallet className="size-4 shrink-0 text-muted-foreground" />
-                <span className="font-mono text-sm">
-                  <EncryptedText
-                    text={truncateAddress(addr)}
-                    revealDelayMs={40}
-                    flipDelayMs={30}
-                    className="inline"
-                  />
-                </span>
-              </div>
-            </div>
+            <WalletCard key={addr} address={addr} />
           ))}
         </div>
       </CardContent>
