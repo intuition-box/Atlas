@@ -5,6 +5,7 @@ import { useSession } from "next-auth/react";
 import { useAccount, useSignMessage, useDisconnect } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { Loader2, Wallet } from "lucide-react";
+import { toHex } from "viem";
 
 import { apiGet, apiPost } from "@/lib/api/client";
 import { trace, describeError } from "@/lib/intuition/trace"; // TEMPORARY diagnostics
@@ -64,6 +65,22 @@ function truncateAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
+/** The wallet is on a chain this app does not configure, so wagmi refuses to use it. */
+function isChainError(error: unknown): boolean {
+  const name = error instanceof Error ? error.name : "";
+  return (
+    name === "SwitchChainError" ||
+    name === "ChainNotConfiguredError" ||
+    name === "ConnectorChainMismatchError"
+  );
+}
+
+/** The user declined the request in their wallet. */
+function isUserRejection(error: unknown): boolean {
+  const e = error as { name?: string; code?: number } | null;
+  return e?.name === "UserRejectedRequestError" || e?.code === 4001;
+}
+
 /* ────────────────────────────
    Component
 ──────────────────────────── */
@@ -76,7 +93,7 @@ function truncateAddress(address: string): string {
  */
 export function WalletLinkSection() {
   const { data: session } = useSession();
-  const { address: connectedAddress, isConnected } = useAccount();
+  const { address: connectedAddress, isConnected, connector } = useAccount();
   const signMessage = useSignMessage();
   const disconnectWallet = useDisconnect();
   const { openConnectModal } = useConnectModal();
@@ -139,12 +156,35 @@ export function WalletLinkSection() {
 
     let signature: string;
     try {
-      signature = await signMessage.mutateAsync({ message: msgResult.value.message });
+      try {
+        signature = await signMessage.mutateAsync({ message: msgResult.value.message });
+      } catch (error) {
+        if (!isChainError(error) || !connector) throw error;
+
+        // The wallet is connected on a chain this app does not configure
+        // (e.g. it does not know the Intuition network), which makes wagmi
+        // refuse to sign. Ownership proofs are not chain-specific, so ask the
+        // wallet directly instead.
+        trace("link:sign-direct", { reason: error instanceof Error ? error.name : "unknown" }); // TEMPORARY
+        const provider = (await connector.getProvider()) as {
+          request: (args: { method: string; params: unknown[] }) => Promise<unknown>;
+        };
+        const result = await provider.request({
+          method: "personal_sign",
+          params: [toHex(msgResult.value.message), addr],
+        });
+        if (typeof result !== "string") throw new Error("Wallet returned an invalid signature");
+        signature = result;
+      }
       trace("link:signed", { mounted: mountedRef.current });
     } catch (error) {
       trace("link:sign-error", { error: describeError(error) });
       if (mountedRef.current) {
-        setStatus({ type: "error", message: "Signing cancelled", address: addr });
+        setStatus({
+          type: "error",
+          message: isUserRejection(error) ? "Signing cancelled" : "Signing failed",
+          address: addr,
+        });
       }
       return;
     }
@@ -172,7 +212,7 @@ export function WalletLinkSection() {
     } else {
       setStatus({ type: "error", message: "Failed to link wallet", address: addr });
     }
-  }, [signMessage, fetchWallets]);
+  }, [signMessage, connector, fetchWallets]);
 
   /* ────────── Auto-link after connect ────────── */
 
