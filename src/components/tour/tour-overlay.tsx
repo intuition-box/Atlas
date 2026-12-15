@@ -30,6 +30,9 @@ const POPOVER_ESTIMATED_HEIGHT = 160;
 /** Minimum gap between popover and viewport edge (px). */
 const VIEWPORT_MARGIN = 16;
 
+/** Below this viewport width (px, Tailwind `sm`) the popover spans the screen. */
+const NARROW_VIEWPORT = 640;
+
 /** Time to wait for the spotlight spring animation to settle before fading in the popover (ms). */
 const SPOTLIGHT_SETTLE_MS = 400;
 
@@ -527,7 +530,11 @@ export function TourOverlay() {
       const cornerStyle: React.CSSProperties = {};
       if (popoverPosition.startsWith("top")) cornerStyle.top = VIEWPORT_MARGIN;
       else cornerStyle.bottom = VIEWPORT_MARGIN;
-      if (popoverPosition.endsWith("left")) cornerStyle.left = VIEWPORT_MARGIN;
+      if (window.innerWidth < NARROW_VIEWPORT) {
+        cornerStyle.left = VIEWPORT_MARGIN;
+        cornerStyle.right = VIEWPORT_MARGIN;
+        cornerStyle.width = "auto";
+      } else if (popoverPosition.endsWith("left")) cornerStyle.left = VIEWPORT_MARGIN;
       else cornerStyle.right = VIEWPORT_MARGIN;
       return { style: cornerStyle, resolvedSide: popoverSide, needsCenterX: false, needsCenterY: false };
     }
@@ -536,8 +543,12 @@ export function TourOverlay() {
     const gap = 12;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const pw = popoverSize.width;
-    const ph = popoverSize.height;
+    // Never trust a measurement wider or taller than the screen allows.
+    const pw = Math.min(popoverSize.width || POPOVER_WIDTH, vw - VIEWPORT_MARGIN * 2);
+    const ph = Math.min(popoverSize.height || POPOVER_ESTIMATED_HEIGHT, vh - VIEWPORT_MARGIN * 2);
+    // On a phone the popover spans the screen between the margins, so its
+    // horizontal position cannot depend on the target or on a measurement.
+    const isNarrow = vw < NARROW_VIEWPORT;
 
     // Available space on each side
     const spaceBottom = vh - (rect.top + rect.height + pad + gap);
@@ -560,6 +571,7 @@ export function TourOverlay() {
     // On a narrow screen neither horizontal side may fit the popover: place
     // it above or below instead of letting it run off the edge.
     if (
+      (isNarrow && (side === "right" || side === "left")) ||
       (side === "right" && spaceRight < pw + VIEWPORT_MARGIN) ||
       (side === "left" && spaceLeft < pw + VIEWPORT_MARGIN)
     ) {
@@ -576,6 +588,8 @@ export function TourOverlay() {
     // Cross-axis helpers: align with the highlight, then clamp to the
     // viewport so a target near an edge never pushes the popover off screen.
     function horizontalStyle(): React.CSSProperties {
+      if (isNarrow) return { left: VIEWPORT_MARGIN, right: VIEWPORT_MARGIN, width: "auto" };
+
       const ideal =
         popoverAlign === "end"
           ? r.left + r.width - pw
@@ -812,7 +826,7 @@ export function TourOverlay() {
             aria-label={currentStep.title}
             tabIndex={-1}
             className={cn(
-              "fixed z-[60] w-80 max-w-[calc(100vw-2rem)]",
+              "fixed z-[60] w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto",
               "bg-popover text-popover-foreground",
               "rounded-2xl p-4 shadow-2xl ring-1 ring-foreground/5",
               "flex flex-col gap-3",
