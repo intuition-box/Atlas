@@ -459,6 +459,13 @@ export function TourOverlay() {
 
   // Measure popover dimensions for viewport clamping
   const popoverRef = React.useRef<HTMLDivElement>(null);
+  // The popover unmounts between steps, so the element is tracked in state:
+  // the size observer must attach to each new element when it mounts.
+  const [popoverEl, setPopoverEl] = React.useState<HTMLDivElement | null>(null);
+  const setPopoverNode = React.useCallback((node: HTMLDivElement | null) => {
+    popoverRef.current = node;
+    setPopoverEl(node);
+  }, []);
   const [popoverSize, setPopoverSize] = React.useState({ width: POPOVER_WIDTH, height: POPOVER_ESTIMATED_HEIGHT });
 
   // Force popover position recompute on window resize
@@ -471,7 +478,7 @@ export function TourOverlay() {
   }, []);
 
   React.useEffect(() => {
-    const el = popoverRef.current;
+    const el = popoverEl;
     if (!el) return;
 
     const ro = new ResizeObserver(([entry]) => {
@@ -493,13 +500,17 @@ export function TourOverlay() {
         height = entry.contentRect.height;
       }
 
+      // A zero size means the element is hidden or leaving; keep the last
+      // real measurement so positioning never works from an empty box.
+      if (width <= 0 || height <= 0) return;
+
       setPopoverSize((prev) =>
         prev.width === width && prev.height === height ? prev : { width, height },
       );
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [currentStepIndex]);
+  }, [popoverEl]);
 
   // Compute popover position with viewport-aware clamping + auto-flip
   const popoverPosition = currentStep?.popoverPosition;
@@ -794,7 +805,7 @@ export function TourOverlay() {
       <AnimatePresence mode="wait">
         {rect && currentStep && !isTransitioning && (
           <motion.div
-            ref={popoverRef}
+            ref={setPopoverNode}
             key={`step-${instanceKey}-${currentStepIndex}`}
             role="dialog"
             aria-modal="true"
