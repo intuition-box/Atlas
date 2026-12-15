@@ -294,83 +294,88 @@ function AttestationRow({
 
   return (
     <div data-tour="attestation-row" className={cn(
-      "flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3",
+      // Mobile: the user on the first line, claim details and actions below.
+      // From sm up: a single row, with status and actions pushed to the right.
+      "flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 text-sm sm:flex-row sm:items-center sm:gap-2",
       !hasWallet && !isMinted && "opacity-50",
     )}>
-      <div className="flex items-center gap-2 min-w-0 text-sm">
-        <Link href={href} className="flex items-center gap-2 min-w-0 hover:opacity-80 transition-opacity">
-          <ProfileAvatar type="user" src={otherUser.avatarUrl} name={displayName} size="sm" />
-          <span className="truncate text-sm font-medium">{displayName}</span>
-          {otherUser.handle && (
-            <span className="truncate text-xs text-muted-foreground">@{otherUser.handle}</span>
-          )}
-        </Link>
-        <ArrowUpRight className="size-3 shrink-0 text-amber-500" />
-        <Badge
-          variant={attestation.stance === "against" ? "destructive" : "positive"}
-          className="text-[10px] px-1.5 py-0"
-        >
-          {attestation.stance === "against" ? "Oppose" : "Support"}
-        </Badge>
-        <AttestationBadge
-          type={attestation.type}
-          overrideLabel={isEndorsement && attribute ? attribute.label : undefined}
-        />
-      </div>
+      <Link href={href} className="flex max-w-full items-center gap-2 min-w-0 hover:opacity-80 transition-opacity">
+        <ProfileAvatar type="user" src={otherUser.avatarUrl} name={displayName} size="sm" />
+        <span className="truncate text-sm font-medium">{displayName}</span>
+        {otherUser.handle && (
+          <span className="truncate text-xs text-muted-foreground">@{otherUser.handle}</span>
+        )}
+      </Link>
 
-      <div className="flex items-center gap-2 shrink-0">
-        {!hasWallet && !isMinted && (
-          <span className="inline-flex items-center gap-1 text-xs text-warning-foreground/70">
-            <Wallet className="size-3" />
-            No wallet
-          </span>
-        )}
-        {canRemove && !isMinted && (
-          <Button
-            variant="destructive"
-            size="xs"
-            onClick={handleRemove}
-            disabled={isBusy}
-            className="gap-1"
+      <div className="flex flex-wrap items-center gap-2 sm:contents">
+        <div className="flex shrink-0 items-center gap-2">
+          <ArrowUpRight className="size-3 shrink-0 text-amber-500" />
+          <Badge
+            variant={attestation.stance === "against" ? "destructive" : "positive"}
+            className="text-[10px] px-1.5 py-0"
           >
-            <Undo2 className="size-3" />
-            {isRemoving ? "…" : "Remove"}
-          </Button>
-        )}
-        {canRemove && isMinted && (
-          <Button
-            variant="destructive"
-            size="xs"
-            onClick={handleWithdraw}
-            disabled={isBusy || !attestation.onchainId}
-            className="gap-1"
-          >
-            <Undo2 className="size-3" />
-            {isWithdrawing ? "…" : "Withdraw"}
-          </Button>
-        )}
-        {isMinted ? (
-          explorerUrl ? (
-            <Badge
-              variant="positive"
-              className="gap-1 cursor-pointer hover:bg-emerald-500/10"
-              render={<a href={explorerUrl} target="_blank" rel="noopener noreferrer" />}
+            {attestation.stance === "against" ? "Oppose" : "Support"}
+          </Badge>
+          <AttestationBadge
+            type={attestation.type}
+            overrideLabel={isEndorsement && attribute ? attribute.label : undefined}
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 sm:ml-auto sm:shrink-0 sm:flex-nowrap">
+          {!hasWallet && !isMinted && (
+            <span className="inline-flex items-center gap-1 text-xs text-warning-foreground/70">
+              <Wallet className="size-3" />
+              No wallet
+            </span>
+          )}
+          {canRemove && !isMinted && (
+            <Button
+              variant="destructive"
+              size="xs"
+              onClick={handleRemove}
+              disabled={isBusy}
+              className="gap-1"
             >
-              <Link2 className="size-3" />
-              Published
-            </Badge>
+              <Undo2 className="size-3" />
+              {isRemoving ? "…" : "Remove"}
+            </Button>
+          )}
+          {canRemove && isMinted && (
+            <Button
+              variant="destructive"
+              size="xs"
+              onClick={handleWithdraw}
+              disabled={isBusy || !attestation.onchainId}
+              className="gap-1"
+            >
+              <Undo2 className="size-3" />
+              {isWithdrawing ? "…" : "Withdraw"}
+            </Button>
+          )}
+          {isMinted ? (
+            explorerUrl ? (
+              <Badge
+                variant="positive"
+                className="gap-1 cursor-pointer hover:bg-emerald-500/10"
+                render={<a href={explorerUrl} target="_blank" rel="noopener noreferrer" />}
+              >
+                <Link2 className="size-3" />
+                Published
+              </Badge>
+            ) : (
+              <Badge variant="positive" className="gap-1">
+                <Link2 className="size-3" />
+                Published
+              </Badge>
+            )
           ) : (
-            <Badge variant="positive" className="gap-1">
-              <Link2 className="size-3" />
-              Published
-            </Badge>
-          )
-        ) : (
-          <Badge variant="secondary">Pending</Badge>
-        )}
-        <span className="text-xs text-muted-foreground">
-          {formatRelativeTime(attestation.createdAt)}
-        </span>
+            <Badge variant="secondary">Pending</Badge>
+          )}
+          <span className="text-xs text-muted-foreground">
+            {formatRelativeTime(attestation.createdAt)}
+          </span>
+        </div>
       </div>
     </div>
   )

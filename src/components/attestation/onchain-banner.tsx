@@ -90,7 +90,7 @@ function ActionsBar({
   return (
     <>
       {!compact && (
-        <div className="flex items-center gap-4 text-sm">
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-sm">
           <div className="flex items-center gap-1.5">
             <span className="font-semibold text-foreground">{unmintedCount}</span>
             <span className="text-muted-foreground">ready to publish</span>
@@ -236,7 +236,7 @@ export function OnchainBanner({
               semantic, and token-curated knowledge graph.
             </p>
 
-            <div className="flex items-center gap-4 text-sm">
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm">
               <div className="flex items-center gap-2">
                 <Shield className="size-4 text-primary/70" />
                 <span>Verifiable & tamper-proof</span>
