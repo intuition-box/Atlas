@@ -546,68 +546,74 @@ export function TourOverlay() {
       side = "right";
     }
 
+    // On a narrow screen neither horizontal side may fit the popover: place
+    // it above or below instead of letting it run off the edge.
+    if (
+      (side === "right" && spaceRight < pw + VIEWPORT_MARGIN) ||
+      (side === "left" && spaceLeft < pw + VIEWPORT_MARGIN)
+    ) {
+      side = spaceBottom >= spaceTop ? "bottom" : "top";
+    }
+
     // Alias for narrowed rect (guaranteed non-null by the guard above)
     const r = rect;
 
-    // Cross-axis helpers — always center on the highlight
+    /** Keep a coordinate inside the viewport, margins included. */
+    const clamp = (value: number, size: number, viewport: number) =>
+      Math.max(VIEWPORT_MARGIN, Math.min(value, viewport - size - VIEWPORT_MARGIN));
+
+    // Cross-axis helpers: align with the highlight, then clamp to the
+    // viewport so a target near an edge never pushes the popover off screen.
     function horizontalStyle(): React.CSSProperties {
-      if (popoverAlign === "end") {
-        const idealRight = vw - (r.left + r.width);
-        return { right: Math.max(VIEWPORT_MARGIN, idealRight) };
-      }
-      if (popoverAlign === "center") {
-        // Set left to target's horizontal center — motion x="-50%" handles the offset
-        return { left: r.left + r.width / 2 };
-      }
-      return { left: Math.max(VIEWPORT_MARGIN, r.left) };
+      const ideal =
+        popoverAlign === "end"
+          ? r.left + r.width - pw
+          : popoverAlign === "center"
+            ? r.left + r.width / 2 - pw / 2
+            : r.left;
+      return { left: clamp(ideal, pw, vw) };
     }
 
     function verticalStyle(): React.CSSProperties {
-      if (popoverAlign === "end") {
-        const idealBottom = vh - (r.top + r.height);
-        return { bottom: Math.max(VIEWPORT_MARGIN, idealBottom) };
-      }
-      if (popoverAlign === "center") {
-        // Set top to target's vertical center — motion y="-50%" handles the offset
-        const centerY = r.top + r.height / 2;
-        return { top: centerY };
-      }
-      return { top: Math.max(VIEWPORT_MARGIN, Math.min(r.top, vh - ph - VIEWPORT_MARGIN)) };
+      const ideal =
+        popoverAlign === "end"
+          ? r.top + r.height - ph
+          : popoverAlign === "center"
+            ? r.top + r.height / 2 - ph / 2
+            : r.top;
+      return { top: clamp(ideal, ph, vh) };
     }
 
-    // Whether the popover needs CSS-precise centering via motion x/y="-50%"
-    const centerX = (side === "top" || side === "bottom") && popoverAlign === "center";
-    const centerY = (side === "right" || side === "left") && popoverAlign === "center";
-
-    // Compute position with cross-axis alignment + clamping
+    // Main-axis offsets are clamped the same way: when the highlight leaves
+    // too little room, the popover overlaps it instead of leaving the screen.
     switch (side) {
       case "bottom":
         return {
-          style: { top: r.top + r.height + pad + gap, ...horizontalStyle() },
+          style: { top: clamp(r.top + r.height + pad + gap, ph, vh), ...horizontalStyle() },
           resolvedSide: side,
-          needsCenterX: centerX,
+          needsCenterX: false,
           needsCenterY: false,
         };
       case "top":
         return {
-          style: { bottom: vh - r.top + pad + gap, ...horizontalStyle() },
+          style: { top: clamp(r.top - pad - gap - ph, ph, vh), ...horizontalStyle() },
           resolvedSide: side,
-          needsCenterX: centerX,
+          needsCenterX: false,
           needsCenterY: false,
         };
       case "right":
         return {
-          style: { left: r.left + r.width + pad + gap, ...verticalStyle() },
+          style: { left: clamp(r.left + r.width + pad + gap, pw, vw), ...verticalStyle() },
           resolvedSide: side,
           needsCenterX: false,
-          needsCenterY: centerY,
+          needsCenterY: false,
         };
       case "left":
         return {
-          style: { right: vw - r.left + pad + gap, ...verticalStyle() },
+          style: { left: clamp(r.left - pad - gap - pw, pw, vw), ...verticalStyle() },
           resolvedSide: side,
           needsCenterX: false,
-          needsCenterY: centerY,
+          needsCenterY: false,
         };
     }
   }, [rect, popoverSide, popoverAlign, popoverSize, popoverPosition]);
