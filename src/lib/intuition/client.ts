@@ -334,6 +334,18 @@ async function resolveThingAtomUri(
    LAYER: attestations
 ════════════════════════════════════════════════ */
 
+/** Options shared by functions that send wallet requests. */
+export type WalletRequestOptions = {
+  /**
+   * Awaited immediately before each wallet request (transaction prompt).
+   *
+   * Mobile browsers only open the wallet app when the request closely follows
+   * a tap, so the UI can use this to wait for a fresh tap first. `label`
+   * describes the upcoming request. Rejecting aborts the operation.
+   */
+  beforeWalletRequest?: (label: string) => Promise<void>;
+};
+
 /**
  * Batch-create attestation triples on Intuition.
  *
@@ -350,7 +362,9 @@ async function resolveThingAtomUri(
 export async function batchCreateAttestations(
   fromAddress: Address,
   items: BatchMintItem[],
+  options?: WalletRequestOptions,
 ): Promise<BatchMintResult> {
+  const gate = (label: string) => options?.beforeWalletRequest?.(label);
 
   if (items.length === 0) {
     throw new IntuitionError("TRANSACTION_FAILED", "No items to mint");
@@ -423,6 +437,7 @@ export async function batchCreateAttestations(
     // Create missing address atoms (raw address data, no IPFS)
     if (missingAddresses.length > 0) {
       try {
+        await gate("Create account atoms");
         const atomsResult = await batchCreateAtomsFromEthereumAccounts(config, missingAddresses);
         atomsTxHash = atomsResult.transactionHash;
 
@@ -433,6 +448,7 @@ export async function batchCreateAttestations(
         if (isAtomExistsError(error)) {
           for (const addr of missingAddresses) {
             try {
+              await gate("Create account atom");
               const result = await createAtomFromEthereumAccount(config, addr);
               known.set(addr.toLowerCase(), result.state.termId);
             } catch (innerError) {
@@ -453,6 +469,7 @@ export async function batchCreateAttestations(
     // Batch-create all missing URI atoms (predicates + attributes) in ONE tx
     if (atomUrisToCreate.length > 0) {
       try {
+        await gate("Create atoms");
         const result = await batchCreateAtomsFromIpfsUris(config, atomUrisToCreate);
         if (!atomsTxHash) atomsTxHash = result.transactionHash;
       } catch (error) {
@@ -462,6 +479,7 @@ export async function batchCreateAttestations(
             const termId = calculateAtomId(toHex(uri));
             const exists = await multiVaultIsTermCreated(readConfig, { args: [termId] });
             if (!exists) {
+              await gate("Create atom");
               const result = await createAtomFromString(config, uri);
               if (!atomsTxHash) atomsTxHash = result.transactionHash;
             }
@@ -583,6 +601,7 @@ export async function batchCreateAttestations(
       const newDeposits = newIndices.map((i) => deposits[i]!);
       const newTotal = newDeposits.reduce((sum, d) => sum + d, BigInt(0));
 
+      await gate("Publish attestations");
       triplesTxHash = await multiVaultCreateTriples(config, {
         args: [newSubjects, newPredicates, newObjects, newDeposits],
         value: newTotal,
@@ -626,6 +645,7 @@ export async function batchCreateAttestations(
 
       // Batch-redeem counter positions if any (1 signature instead of N)
       if (counterRedeemTermIds.length > 0) {
+        await gate("Withdraw opposing positions");
         await batchRedeem(config, [
           fromAddress, counterRedeemTermIds, counterRedeemCurveIds,
           counterRedeemShares, counterRedeemMinAssets,
@@ -634,6 +654,7 @@ export async function batchCreateAttestations(
 
       if (forDepositTermIds.length > 0) {
         const depositValue = forDepositAssets.reduce((sum, a) => sum + a, BigInt(0));
+        await gate("Deposit into existing attestations");
         const depositTxHash = await multiVaultDepositBatch(config, {
           args: [fromAddress, forDepositTermIds, forDepositCurveIds, forDepositAssets, forDepositMinShares],
           value: depositValue,
@@ -670,6 +691,7 @@ export async function batchCreateAttestations(
 
       // Batch-redeem all "for" positions (1 signature instead of N)
       if (redeemTermIds.length > 0) {
+        await gate("Withdraw supporting positions");
         await batchRedeem(config, [
           fromAddress, redeemTermIds, redeemCurveIds,
           redeemShares, redeemMinAssets,
@@ -695,6 +717,7 @@ export async function batchCreateAttestations(
 
       if (opposeDepositTermIds.length > 0) {
         const opposeValue = opposeDepositAssets.reduce((sum, a) => sum + a, BigInt(0));
+        await gate("Deposit opposing positions");
         const opposeTxHash = await multiVaultDepositBatch(config, {
           args: [fromAddress, opposeDepositTermIds, opposeDepositCurveIds, opposeDepositAssets, opposeDepositMinShares],
           value: opposeValue,

@@ -4,7 +4,7 @@ import * as React from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
-import { useAccount, useSwitchChain, useChainId } from "wagmi"
+import { useAccount } from "wagmi"
 import { useConnectModal } from "@rainbow-me/rainbowkit"
 import { ArrowUpRight, Link2, Search, Undo2, Wallet } from "lucide-react"
 import type { Address } from "viem"
@@ -17,6 +17,12 @@ import { ATTESTATION_TYPES, ATTESTATION_TYPE_LIST, isEndorsementType, getAttribu
 import { sounds } from "@/lib/sounds"
 import { batchCreateAttestations, withdrawAttestations } from "@/lib/intuition/client"
 import { INTUITION_CHAIN, getExplorerTxUrl } from "@/lib/intuition/config"
+import {
+  INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
+  useEnsureIntuitionChain,
+} from "@/hooks/use-ensure-intuition-chain"
+import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice"
+import { useWalletRequestGate } from "@/hooks/use-wallet-request-gate"
 import type { BatchMintItem, BatchWithdrawItem } from "@/lib/intuition/types"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useTourTrigger } from "@/hooks/use-tour-trigger"
@@ -533,8 +539,10 @@ export default function AttestationsPage() {
   // Wallet state
   const viewerWallet = session?.user?.walletAddress ?? null
   const { address: connectedAddress } = useAccount()
-  const chainId = useChainId()
-  const { switchChainAsync } = useSwitchChain()
+  const ensureIntuitionChain = useEnsureIntuitionChain()
+  const walletNotice = useWalletIntuitionNotice()
+  const walletGate = useWalletRequestGate()
+  const beforeWalletRequest = walletGate.gate
   const { openConnectModal } = useConnectModal()
 
   const [filters, setFilters] = React.useState<FilterState>({
@@ -608,9 +616,9 @@ export default function AttestationsPage() {
 
     // Ensure wallet is on the Intuition chain
     try {
-      await switchChainAsync({ chainId: INTUITION_CHAIN.id })
+      await ensureIntuitionChain()
     } catch {
-      setMintError(`Switch your wallet to ${INTUITION_CHAIN.name} and try again.`)
+      setMintError(walletNotice ?? INTUITION_CHAIN_UNAVAILABLE_MESSAGE)
       return
     }
 
@@ -646,7 +654,7 @@ export default function AttestationsPage() {
       const message = err instanceof Error ? err.message : "Withdrawal failed"
       setMintError(message)
     }
-  }, [viewerWallet, connectedAddress, chainId, switchChainAsync, openConnectModal])
+  }, [viewerWallet, connectedAddress, ensureIntuitionChain, walletNotice, openConnectModal])
 
   // Real on-chain minting — same flow as the cart panel
   const handleMintAll = React.useCallback(async () => {
@@ -674,17 +682,18 @@ export default function AttestationsPage() {
 
     // Ensure wallet is on the Intuition chain
     try {
-      await switchChainAsync({ chainId: INTUITION_CHAIN.id })
+      await ensureIntuitionChain()
     } catch {
-      setMintError(`Switch your wallet to ${INTUITION_CHAIN.name} and try again.`)
+      setMintError(walletNotice ?? INTUITION_CHAIN_UNAVAILABLE_MESSAGE)
       return
     }
 
     setIsMinting(true)
     setMintError(null)
 
-    // Start looping mint sound
-    const loopControl = await sounds.loopMintAll()
+    // Start looping mint sound. Not awaited: starting audio can stall on
+    // mobile browsers, and publishing must not wait on it.
+    const loopControl = sounds.loopMintAll()
     let success = false
 
     try {
@@ -701,6 +710,7 @@ export default function AttestationsPage() {
       const result = await batchCreateAttestations(
         viewerWallet as Address,
         batchItems,
+        { beforeWalletRequest },
       )
 
       // Persist mint results to DB
@@ -755,11 +765,11 @@ export default function AttestationsPage() {
       const message = err instanceof Error ? err.message : "Publishing failed"
       setMintError(message)
     } finally {
-      loopControl.stop()
+      void loopControl.then((control) => control.stop())
       if (success) sounds.mint()
       setIsMinting(false)
     }
-  }, [localItems, viewerId, viewerWallet, connectedAddress, chainId, switchChainAsync, openConnectModal, isMinting, onItemMinted])
+  }, [localItems, viewerId, viewerWallet, connectedAddress, ensureIntuitionChain, walletNotice, beforeWalletRequest, openConnectModal, isMinting, onItemMinted])
 
   const activeFilters = hasActiveFilters(filters)
   const items = localItems
@@ -815,6 +825,8 @@ export default function AttestationsPage() {
           mintedCount={mintedCount}
           mintableCount={mintableCount}
           isMinting={isMinting}
+          walletConfirmLabel={walletGate.pending?.label ?? null}
+          onConfirmWallet={walletGate.confirm}
           onMintAll={handleMintAll}
           onDeleteAll={handleDeleteAll}
         />

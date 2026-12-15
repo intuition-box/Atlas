@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { useAccount, useSwitchChain, useChainId } from "wagmi";
+import { useAccount } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { CheckCircle, Loader2, X, Wallet } from "lucide-react";
 import { type Address, parseEther } from "viem";
@@ -15,6 +15,13 @@ import { sounds } from "@/lib/sounds";
 import { userAttestationsPath } from "@/lib/routes";
 import { batchCreateAttestations } from "@/lib/intuition/client";
 import { INTUITION_CHAIN } from "@/lib/intuition/config";
+import {
+  INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
+  useEnsureIntuitionChain,
+} from "@/hooks/use-ensure-intuition-chain";
+import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice";
+import { WalletNotice } from "@/components/attestation/wallet-notice";
+import { useWalletRequestGate } from "@/hooks/use-wallet-request-gate";
 import type { BatchMintItem } from "@/lib/intuition/types";
 import { Button } from "@/components/ui/button";
 import {
@@ -148,8 +155,9 @@ export function AttestationQueuePanel() {
   const viewerWallet = session?.user?.walletAddress ?? null;
   const hasWallet = Boolean(viewerWallet);
   const { address: connectedAddress } = useAccount();
-  const chainId = useChainId();
-  const { switchChainAsync } = useSwitchChain();
+  const ensureIntuitionChain = useEnsureIntuitionChain();
+  const walletNotice = useWalletIntuitionNotice();
+  const walletGate = useWalletRequestGate();
   const { openConnectModal } = useConnectModal();
 
   // Partition items: mintable (toUser has wallet) vs unmintable
@@ -198,13 +206,12 @@ export function AttestationQueuePanel() {
       return;
     }
 
-    // Always request chain switch — wagmi's useChainId() can be stale
-    // when multiple wallet extensions are installed
+    // Switch to the Intuition chain only if the wallet is not already on it
     try {
-      await switchChainAsync({ chainId: INTUITION_CHAIN.id });
+      await ensureIntuitionChain();
     } catch {
       setError(
-          `Switch your wallet to ${INTUITION_CHAIN.name} and try again.`,
+          walletNotice ?? INTUITION_CHAIN_UNAVAILABLE_MESSAGE,
         );
         return;
     }
@@ -212,8 +219,9 @@ export function AttestationQueuePanel() {
     setIsMinting(true);
     setError(null);
 
-    // Start looping mint sound
-    const loopControl = await sounds.loopMintAll();
+    // Start looping mint sound. Not awaited: starting audio can stall on
+    // mobile browsers, and publishing must not wait on it.
+    const loopControl = sounds.loopMintAll();
     let success = false;
 
     try {
@@ -233,6 +241,7 @@ export function AttestationQueuePanel() {
       const result = await batchCreateAttestations(
         viewerWallet as Address,
         batchItems,
+        { beforeWalletRequest: walletGate.gate },
       );
 
       // Persist mint results to DB
@@ -271,7 +280,7 @@ export function AttestationQueuePanel() {
       const message = err instanceof Error ? err.message : "Publishing failed";
       setError(message);
     } finally {
-      loopControl.stop();
+      void loopControl.then((control) => control.stop());
       if (success) sounds.mint();
       setIsMinting(false);
     }
@@ -361,9 +370,17 @@ export function AttestationQueuePanel() {
                 Link a wallet in Settings to publish attestations onchain.
               </p>
             )}
+            {walletNotice && hasWallet && !error && (
+              <WalletNotice message={walletNotice} />
+            )}
             {unmintableCount > 0 && hasWallet && (
               <p className="text-xs text-muted-foreground text-center">
                 {unmintableCount} item{unmintableCount !== 1 ? "s" : ""} will be skipped (recipient has no wallet)
+              </p>
+            )}
+            {walletGate.pending && (
+              <p role="status" className="text-xs text-muted-foreground text-center">
+                Ready: {walletGate.pending.label}. Tap “Confirm in wallet” to open your wallet app.
               </p>
             )}
             <div className="grid grid-cols-2 gap-2">
@@ -376,10 +393,14 @@ export function AttestationQueuePanel() {
               </Button>
               <Button
                 variant="positive"
-                onClick={handleMintAll}
-                disabled={isActing || !hasWallet || mintable.length === 0}
+                onClick={walletGate.pending ? walletGate.confirm : handleMintAll}
+                disabled={
+                  !walletGate.pending && (isActing || !hasWallet || mintable.length === 0)
+                }
               >
-                {isMinting ? (
+                {walletGate.pending ? (
+                  "Confirm in wallet"
+                ) : isMinting ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
                     Publishing…

@@ -19,6 +19,13 @@ type OnchainBannerProps = {
   mintableCount: number
   /** Whether any minting operation is in progress */
   isMinting: boolean
+  /**
+   * Set while publishing is waiting for a tap before a wallet request
+   * (mobile). Describes the request; the publish button then confirms it.
+   */
+  walletConfirmLabel?: string | null
+  /** Called when the user taps the publish button to confirm a wallet request */
+  onConfirmWallet?: () => void
   /** Callback to mint all unminted attestations */
   onMintAll: () => void
   /** Callback to delete all unminted attestations */
@@ -58,6 +65,8 @@ type ActionsBarProps = {
   mintableCount: number
   mintedCount: number
   isMinting: boolean
+  walletConfirmLabel?: string | null
+  onConfirmWallet?: () => void
   onMintAll: () => void
   onDeleteAll: () => void
   /** When true, hides stats and uses xs buttons */
@@ -69,11 +78,14 @@ function ActionsBar({
   mintableCount,
   mintedCount,
   isMinting,
+  walletConfirmLabel,
+  onConfirmWallet,
   onMintAll,
   onDeleteAll,
   compact,
 }: ActionsBarProps) {
   const btnSize = compact ? "xs" as const : "default" as const
+  const awaitingWalletTap = Boolean(walletConfirmLabel)
 
   return (
     <>
@@ -108,11 +120,13 @@ function ActionsBar({
           data-tour="publish-button"
           variant="positive"
           size={btnSize}
-          onClick={onMintAll}
-          disabled={isMinting || mintableCount === 0}
+          onClick={awaitingWalletTap ? onConfirmWallet : onMintAll}
+          disabled={!awaitingWalletTap && (isMinting || mintableCount === 0)}
           className="gap-2"
         >
-          {isMinting ? (
+          {awaitingWalletTap ? (
+            "Confirm in wallet"
+          ) : isMinting ? (
             <>
               <Loader2 className="size-4 animate-spin" />
               Publishing…
@@ -135,6 +149,8 @@ export function OnchainBanner({
   mintedCount,
   mintableCount,
   isMinting,
+  walletConfirmLabel,
+  onConfirmWallet,
   onMintAll,
   onDeleteAll,
   className,
@@ -167,6 +183,8 @@ export function OnchainBanner({
     mintableCount,
     mintedCount,
     isMinting,
+    walletConfirmLabel,
+    onConfirmWallet,
     onMintAll,
     onDeleteAll,
   }

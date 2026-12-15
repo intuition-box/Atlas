@@ -55,6 +55,12 @@ COPY . .
 
 ENV NODE_ENV=production
 
+# NEXT_PUBLIC_* values are inlined into the client bundle by `next build`,
+# so they must be present at build time (pass with --build-arg).
+# Without the WalletConnect project ID, mobile wallets are unavailable.
+ARG NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID
+ENV NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID=${NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID}
+
 # Next.js collects completely anonymous telemetry data about general usage.
 # Learn more here: https://nextjs.org/telemetry
 # Uncomment the following line in case you want to disable telemetry during the build.

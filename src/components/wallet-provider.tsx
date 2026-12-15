@@ -49,6 +49,10 @@ function ConnectorSync() {
       try {
         const provider = await connector.getProvider();
         if (cancelled) return;
+        if (connector.type === "walletConnect") {
+          // Best effort: WalletConnect retries on its own if this fails.
+          void ensureSessionSubscribed(provider as WalletConnectRelayHost).catch(() => {});
+        }
         setWalletClient({ address: address as `0x${string}`, provider });
       } catch (err) {
         // Provider unavailable — wallet may be locked or disconnected
@@ -61,6 +65,96 @@ function ConnectorSync() {
       setWalletClient(null);
     };
   }, [connector, isConnected, address]);
+
+  return null;
+}
+
+/* ────────────────────────────
+   WalletConnect Resume
+──────────────────────────── */
+
+/** The parts of a WalletConnect provider needed to keep its relay link healthy. */
+type WalletConnectRelayHost = {
+  session?: { topic?: string };
+  signer?: {
+    client?: {
+      core?: {
+        relayer?: {
+          restartTransport?: () => Promise<void>;
+          subscribe?: (topic: string) => Promise<unknown>;
+          subscriber?: { topics?: string[] };
+        };
+      };
+    };
+  };
+};
+
+/**
+ * Make sure the relay delivers messages for the provider's active session.
+ *
+ * A restored session can end up without a relay subscription for its topic.
+ * Requests are still published — the wallet shows them — but its responses
+ * are never delivered, so every signature or transaction waits forever.
+ * Subscribing again makes the relay deliver them, including missed ones.
+ */
+async function ensureSessionSubscribed(provider: WalletConnectRelayHost): Promise<void> {
+  const topic = provider.session?.topic;
+  const relayer = provider.signer?.client?.core?.relayer;
+  if (!topic || !relayer?.subscribe) return;
+
+  const subscribed = relayer.subscriber?.topics?.includes(topic) ?? false;
+  if (subscribed) return;
+
+  await relayer.subscribe(topic);
+}
+
+/** Ignore brief tab switches; a frozen socket needs a real trip to another app. */
+const MIN_HIDDEN_MS_BEFORE_RESTART = 2_000;
+
+/**
+ * Reopens the WalletConnect relay socket when the page returns to the
+ * foreground.
+ *
+ * Approving a request means leaving the browser for the wallet app. Mobile
+ * browsers freeze the page meanwhile, and its relay socket dies without a
+ * close event. WalletConnect does not react to the page becoming visible
+ * again, so it keeps waiting on the dead socket and the wallet's response
+ * (a signature, a transaction hash) never arrives. Restarting the transport
+ * resubscribes and the relay delivers what was missed.
+ */
+function WalletConnectResume() {
+  const { connector, isConnected } = useAccount();
+
+  useEffect(() => {
+    if (!isConnected || !connector || connector.type !== "walletConnect") return;
+
+    let hiddenAt: number | null = null;
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt === null) return;
+      const hiddenFor = Date.now() - hiddenAt;
+      hiddenAt = null;
+      if (hiddenFor < MIN_HIDDEN_MS_BEFORE_RESTART) return;
+
+      void (async () => {
+        try {
+          const provider = (await connector.getProvider()) as WalletConnectRelayHost;
+          const relayer = provider.signer?.client?.core?.relayer;
+          await relayer?.restartTransport?.();
+          await ensureSessionSubscribed(provider);
+        } catch {
+          // Offline or already reconnecting — WalletConnect retries on its own.
+        }
+      })();
+    };
+
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [connector, isConnected]);
 
   return null;
 }
@@ -82,6 +176,7 @@ export function WalletProvider({ children }: { children: ReactNode }) {
           })}
         >
           <ConnectorSync />
+          <WalletConnectResume />
           {children}
         </RainbowKitProvider>
       </QueryClientProvider>

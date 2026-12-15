@@ -5,6 +5,10 @@ import { useSession } from "next-auth/react";
 import { useAccount, useSignMessage, useDisconnect } from "wagmi";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { Loader2, Wallet } from "lucide-react";
+import { toHex } from "viem";
+
+import { WalletNotice } from "@/components/attestation/wallet-notice";
+import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice";
 
 import { apiGet, apiPost } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
@@ -63,6 +67,22 @@ function truncateAddress(address: string): string {
   return `${address.slice(0, 6)}…${address.slice(-4)}`;
 }
 
+/** The wallet is on a chain this app does not configure, so wagmi refuses to use it. */
+function isChainError(error: unknown): boolean {
+  const name = error instanceof Error ? error.name : "";
+  return (
+    name === "SwitchChainError" ||
+    name === "ChainNotConfiguredError" ||
+    name === "ConnectorChainMismatchError"
+  );
+}
+
+/** The user declined the request in their wallet. */
+function isUserRejection(error: unknown): boolean {
+  const e = error as { name?: string; code?: number } | null;
+  return e?.name === "UserRejectedRequestError" || e?.code === 4001;
+}
+
 /* ────────────────────────────
    Component
 ──────────────────────────── */
@@ -74,8 +94,9 @@ function truncateAddress(address: string): string {
  * plus a card to connect and link a new wallet.
  */
 export function WalletLinkSection() {
-  const { data: session } = useSession();
-  const { address: connectedAddress, isConnected } = useAccount();
+  const { data: session, update: refreshSession } = useSession();
+  const { address: connectedAddress, isConnected, connector } = useAccount();
+  const walletNotice = useWalletIntuitionNotice();
   const signMessage = useSignMessage();
   const disconnectWallet = useDisconnect();
   const { openConnectModal } = useConnectModal();
@@ -136,10 +157,32 @@ export function WalletLinkSection() {
 
     let signature: string;
     try {
-      signature = await signMessage.mutateAsync({ message: msgResult.value.message });
-    } catch {
+      try {
+        signature = await signMessage.mutateAsync({ message: msgResult.value.message });
+      } catch (error) {
+        if (!isChainError(error) || !connector) throw error;
+
+        // The wallet is connected on a chain this app does not configure
+        // (e.g. it does not know the Intuition network), which makes wagmi
+        // refuse to sign. Ownership proofs are not chain-specific, so ask the
+        // wallet directly instead.
+        const provider = (await connector.getProvider()) as {
+          request: (args: { method: string; params: unknown[] }) => Promise<unknown>;
+        };
+        const result = await provider.request({
+          method: "personal_sign",
+          params: [toHex(msgResult.value.message), addr],
+        });
+        if (typeof result !== "string") throw new Error("Wallet returned an invalid signature");
+        signature = result;
+      }
+    } catch (error) {
       if (mountedRef.current) {
-        setStatus({ type: "error", message: "Signing cancelled", address: addr });
+        setStatus({
+          type: "error",
+          message: isUserRejection(error) ? "Signing cancelled" : "Signing failed",
+          address: addr,
+        });
       }
       return;
     }
@@ -158,6 +201,10 @@ export function WalletLinkSection() {
     if (!mountedRef.current) return;
 
     if (linkResult.ok) {
+      // The session carries the linked wallet address, and publishing reads it
+      // from there. It otherwise only refreshes when the window regains focus,
+      // which never happens in a wallet's in-app browser (no app switch).
+      void refreshSession();
       await fetchWallets();
       setStatus({ type: "success", message: "Wallet linked!", address: addr });
       setTimeout(() => {
@@ -166,7 +213,7 @@ export function WalletLinkSection() {
     } else {
       setStatus({ type: "error", message: "Failed to link wallet", address: addr });
     }
-  }, [signMessage, fetchWallets]);
+  }, [signMessage, connector, fetchWallets, refreshSession]);
 
   /* ────────── Auto-link after connect ────────── */
 
@@ -203,6 +250,7 @@ export function WalletLinkSection() {
       if (connectedAddress?.toLowerCase() === address.toLowerCase()) {
         disconnectWallet.mutate();
       }
+      void refreshSession();
       setStatus({ type: "success", message: "Wallet unlinked", address });
       setTimeout(async () => {
         if (!mountedRef.current) return;
@@ -212,7 +260,7 @@ export function WalletLinkSection() {
     } else {
       setStatus({ type: "error", message: "Failed to unlink wallet", address });
     }
-  }, [connectedAddress, disconnectWallet, fetchWallets]);
+  }, [connectedAddress, disconnectWallet, fetchWallets, refreshSession]);
 
   /* ────────── Render ────────── */
 
@@ -364,6 +412,14 @@ export function WalletLinkSection() {
               </div>
             ) : null}
           </div>
+
+          {walletNotice ? <WalletNotice message={walletNotice} /> : null}
+
+          {wallets.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              With a linked wallet, other users can already make onchain claims about you.
+            </p>
+          ) : null}
         </div>
       </CardContent>
     </Card>
