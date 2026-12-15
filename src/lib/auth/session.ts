@@ -102,6 +102,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           GitHub({
             clientId: process.env.AUTH_GITHUB_ID,
             clientSecret: process.env.AUTH_GITHUB_SECRET!,
+            // GitHub now appends `iss` to the callback (RFC 9207); without this,
+            // Auth.js validates it against its "https://authjs.dev" placeholder and fails.
+            issuer: "https://github.com/login/oauth",
           }),
         ]
       : []),
