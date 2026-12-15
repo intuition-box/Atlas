@@ -111,13 +111,13 @@ function JoinedEventRow({
   extra?: ReactNode;
 }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-      <div className="flex items-center gap-2 min-w-0 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex max-w-full items-center gap-2 min-w-0 text-sm">
         <UserLink user={event.actor} />
         <span className="text-muted-foreground shrink-0">joined the community</span>
         {extra}
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <EventTypeBadge type={event.type} config={config} />
         <span className="text-xs text-muted-foreground">
           {formatRelativeTime(event.createdAt)}
@@ -146,8 +146,8 @@ function AttestationEventRow({
       : null;
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-      <div className="flex items-center gap-2 min-w-0 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex max-w-full items-center gap-2 min-w-0 text-sm">
         <UserLink user={event.actor} />
         <ArrowUpRight className="size-3 shrink-0 text-amber-500" />
         {event.subject ? (
@@ -166,7 +166,7 @@ function AttestationEventRow({
         )}
         {extra}
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         {retractLabel ? (
           <Badge variant="destructive" className="shrink-0">{retractLabel}</Badge>
         ) : (
@@ -192,8 +192,8 @@ function RoleUpdatedEventRow({
   const toRole = (event.metadata?.toRole as string) ?? null;
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-      <div className="flex items-center gap-2 min-w-0 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex max-w-full items-center gap-2 min-w-0 text-sm">
         {event.subject ? (
           <UserLink user={event.subject} />
         ) : (
@@ -204,7 +204,7 @@ function RoleUpdatedEventRow({
         </span>
         {extra}
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <EventTypeBadge type={event.type} config={config} />
         <span className="text-xs text-muted-foreground">
           {formatRelativeTime(event.createdAt)}
@@ -231,8 +231,8 @@ function GenericEventRow({
         : event.type.toLowerCase().replace(/_/g, " ");
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-      <div className="flex items-center gap-2 min-w-0 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex max-w-full items-center gap-2 min-w-0 text-sm">
         <UserLink user={event.actor} />
         <span className="text-muted-foreground shrink-0">{description}</span>
         {event.subject && (
@@ -243,7 +243,7 @@ function GenericEventRow({
         )}
         {extra}
       </div>
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <EventTypeBadge type={event.type} config={config} />
         <span className="text-xs text-muted-foreground">
           {formatRelativeTime(event.createdAt)}
