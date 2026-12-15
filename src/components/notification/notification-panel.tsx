@@ -9,6 +9,7 @@ import { ProfileAvatar } from "@/components/common/profile-avatar";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogCloseButton,
   DialogContent,
   DialogDescription,
   DialogHeader,
@@ -47,18 +48,21 @@ export function NotificationPanel() {
                   : "You're all caught up"}
               </DialogDescription>
             </div>
-            {unreadCount > 0 && (
-              <Button variant="ghost" size="xs" onClick={markAllRead} className="gap-1 text-xs">
-                <CheckCheck className="size-3" />
-                Mark all read
-              </Button>
-            )}
+            <div className="flex shrink-0 items-center gap-1">
+              {unreadCount > 0 && (
+                <Button variant="ghost" size="xs" onClick={markAllRead} className="gap-1 text-xs">
+                  <CheckCheck className="size-3" />
+                  Mark all read
+                </Button>
+              )}
+              <DialogCloseButton />
+            </div>
           </div>
         </DialogHeader>
 
         <div
           className={cn(
-            "-mr-2 pr-2 max-h-[28rem] overflow-y-auto [scrollbar-width:thin]",
+            "-mr-2 pr-2 max-h-[min(28rem,55dvh)] overflow-y-auto [scrollbar-width:thin]",
             notifications.length > 4 && "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]",
           )}
         >

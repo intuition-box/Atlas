@@ -26,6 +26,7 @@ import type { BatchMintItem } from "@/lib/intuition/types";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
+  DialogCloseButton,
   DialogContent,
   DialogHeader,
   DialogTitle,
@@ -300,20 +301,23 @@ export function AttestationQueuePanel() {
               </DialogDescription>
             </div>
 
-            {attestationsPath && !isOnAttestationsPage && (
-              <Button
-                variant="default"
-                render={<Link href={attestationsPath} onClick={() => setIsOpen(false)} />}
-              >
-                Attestations
-              </Button>
-            )}
+            <div className="flex shrink-0 items-center gap-1">
+              {attestationsPath && !isOnAttestationsPage && (
+                <Button
+                  variant="default"
+                  render={<Link href={attestationsPath} onClick={() => setIsOpen(false)} />}
+                >
+                  Attestations
+                </Button>
+              )}
+              <DialogCloseButton />
+            </div>
           </div>
         </DialogHeader>
 
         <div
             className={cn(
-              "-mr-2 pr-2 max-h-[28rem] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:oklch(1_0_0/20%)_transparent]",
+              "-mr-2 pr-2 max-h-[min(28rem,45dvh)] overflow-y-auto [scrollbar-width:thin] [scrollbar-color:oklch(1_0_0/20%)_transparent]",
               unminted.length > 0 && "[mask-image:linear-gradient(transparent,black_1.5rem,black_calc(100%-1.5rem),transparent)]"
             )}
           >
