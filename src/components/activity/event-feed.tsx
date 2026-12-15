@@ -155,6 +155,9 @@ function AttestationEventRow({
         ) : (
           <span className="text-muted-foreground">unknown</span>
         )}
+      </div>
+      {/* Claim details: on their own line on mobile so the names keep the full width */}
+      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <Badge
           variant={stance === "against" ? "destructive" : "positive"}
           className="text-[10px] px-1.5 py-0"
@@ -165,8 +168,6 @@ function AttestationEventRow({
           <AttestationBadge type={attestationType as AttestationType} />
         )}
         {extra}
-      </div>
-      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         {retractLabel ? (
           <Badge variant="destructive" className="shrink-0">{retractLabel}</Badge>
         ) : (
