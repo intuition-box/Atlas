@@ -7,6 +7,7 @@ import { useConnectModal } from "@rainbow-me/rainbowkit";
 import { Loader2, Wallet } from "lucide-react";
 import { toHex } from "viem";
 
+import { WalletNotice } from "@/components/attestation/wallet-notice";
 import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice";
 
 import { apiGet, apiPost } from "@/lib/api/client";
@@ -419,9 +420,11 @@ export function WalletLinkSection() {
             ) : null}
           </div>
 
-          {walletNotice ? (
-            <p role="status" className="text-xs text-warning-foreground/70">
-              {walletNotice}
+          {walletNotice ? <WalletNotice message={walletNotice} /> : null}
+
+          {wallets.length > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              With a linked wallet, other users can already make onchain claims about you.
             </p>
           ) : null}
         </div>

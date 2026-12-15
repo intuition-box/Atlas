@@ -20,6 +20,7 @@ import {
   useEnsureIntuitionChain,
 } from "@/hooks/use-ensure-intuition-chain";
 import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice";
+import { WalletNotice } from "@/components/attestation/wallet-notice";
 import { useWalletRequestGate } from "@/hooks/use-wallet-request-gate";
 import type { BatchMintItem } from "@/lib/intuition/types";
 import { Button } from "@/components/ui/button";
@@ -370,7 +371,7 @@ export function AttestationQueuePanel() {
               </p>
             )}
             {walletNotice && hasWallet && !error && (
-              <p className="text-sm text-warning-foreground/70 text-center">{walletNotice}</p>
+              <WalletNotice message={walletNotice} />
             )}
             {unmintableCount > 0 && hasWallet && (
               <p className="text-xs text-muted-foreground text-center">
