@@ -30,6 +30,9 @@ const POPOVER_ESTIMATED_HEIGHT = 160;
 /** Minimum gap between popover and viewport edge (px). */
 const VIEWPORT_MARGIN = 16;
 
+/** Below this viewport width (px, Tailwind `sm`) the popover spans the screen. */
+const NARROW_VIEWPORT = 640;
+
 /** Time to wait for the spotlight spring animation to settle before fading in the popover (ms). */
 const SPOTLIGHT_SETTLE_MS = 400;
 
@@ -459,6 +462,13 @@ export function TourOverlay() {
 
   // Measure popover dimensions for viewport clamping
   const popoverRef = React.useRef<HTMLDivElement>(null);
+  // The popover unmounts between steps, so the element is tracked in state:
+  // the size observer must attach to each new element when it mounts.
+  const [popoverEl, setPopoverEl] = React.useState<HTMLDivElement | null>(null);
+  const setPopoverNode = React.useCallback((node: HTMLDivElement | null) => {
+    popoverRef.current = node;
+    setPopoverEl(node);
+  }, []);
   const [popoverSize, setPopoverSize] = React.useState({ width: POPOVER_WIDTH, height: POPOVER_ESTIMATED_HEIGHT });
 
   // Force popover position recompute on window resize
@@ -471,7 +481,7 @@ export function TourOverlay() {
   }, []);
 
   React.useEffect(() => {
-    const el = popoverRef.current;
+    const el = popoverEl;
     if (!el) return;
 
     const ro = new ResizeObserver(([entry]) => {
@@ -493,13 +503,17 @@ export function TourOverlay() {
         height = entry.contentRect.height;
       }
 
+      // A zero size means the element is hidden or leaving; keep the last
+      // real measurement so positioning never works from an empty box.
+      if (width <= 0 || height <= 0) return;
+
       setPopoverSize((prev) =>
         prev.width === width && prev.height === height ? prev : { width, height },
       );
     });
     ro.observe(el);
     return () => ro.disconnect();
-  }, [currentStepIndex]);
+  }, [popoverEl]);
 
   // Compute popover position with viewport-aware clamping + auto-flip
   const popoverPosition = currentStep?.popoverPosition;
@@ -516,7 +530,11 @@ export function TourOverlay() {
       const cornerStyle: React.CSSProperties = {};
       if (popoverPosition.startsWith("top")) cornerStyle.top = VIEWPORT_MARGIN;
       else cornerStyle.bottom = VIEWPORT_MARGIN;
-      if (popoverPosition.endsWith("left")) cornerStyle.left = VIEWPORT_MARGIN;
+      if (window.innerWidth < NARROW_VIEWPORT) {
+        cornerStyle.left = VIEWPORT_MARGIN;
+        cornerStyle.right = VIEWPORT_MARGIN;
+        cornerStyle.width = "auto";
+      } else if (popoverPosition.endsWith("left")) cornerStyle.left = VIEWPORT_MARGIN;
       else cornerStyle.right = VIEWPORT_MARGIN;
       return { style: cornerStyle, resolvedSide: popoverSide, needsCenterX: false, needsCenterY: false };
     }
@@ -525,8 +543,12 @@ export function TourOverlay() {
     const gap = 12;
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const pw = popoverSize.width;
-    const ph = popoverSize.height;
+    // Never trust a measurement wider or taller than the screen allows.
+    const pw = Math.min(popoverSize.width || POPOVER_WIDTH, vw - VIEWPORT_MARGIN * 2);
+    const ph = Math.min(popoverSize.height || POPOVER_ESTIMATED_HEIGHT, vh - VIEWPORT_MARGIN * 2);
+    // On a phone the popover spans the screen between the margins, so its
+    // horizontal position cannot depend on the target or on a measurement.
+    const isNarrow = vw < NARROW_VIEWPORT;
 
     // Available space on each side
     const spaceBottom = vh - (rect.top + rect.height + pad + gap);
@@ -546,68 +568,77 @@ export function TourOverlay() {
       side = "right";
     }
 
+    // On a narrow screen neither horizontal side may fit the popover: place
+    // it above or below instead of letting it run off the edge.
+    if (
+      (isNarrow && (side === "right" || side === "left")) ||
+      (side === "right" && spaceRight < pw + VIEWPORT_MARGIN) ||
+      (side === "left" && spaceLeft < pw + VIEWPORT_MARGIN)
+    ) {
+      side = spaceBottom >= spaceTop ? "bottom" : "top";
+    }
+
     // Alias for narrowed rect (guaranteed non-null by the guard above)
     const r = rect;
 
-    // Cross-axis helpers — always center on the highlight
+    /** Keep a coordinate inside the viewport, margins included. */
+    const clamp = (value: number, size: number, viewport: number) =>
+      Math.max(VIEWPORT_MARGIN, Math.min(value, viewport - size - VIEWPORT_MARGIN));
+
+    // Cross-axis helpers: align with the highlight, then clamp to the
+    // viewport so a target near an edge never pushes the popover off screen.
     function horizontalStyle(): React.CSSProperties {
-      if (popoverAlign === "end") {
-        const idealRight = vw - (r.left + r.width);
-        return { right: Math.max(VIEWPORT_MARGIN, idealRight) };
-      }
-      if (popoverAlign === "center") {
-        // Set left to target's horizontal center — motion x="-50%" handles the offset
-        return { left: r.left + r.width / 2 };
-      }
-      return { left: Math.max(VIEWPORT_MARGIN, r.left) };
+      if (isNarrow) return { left: VIEWPORT_MARGIN, right: VIEWPORT_MARGIN, width: "auto" };
+
+      const ideal =
+        popoverAlign === "end"
+          ? r.left + r.width - pw
+          : popoverAlign === "center"
+            ? r.left + r.width / 2 - pw / 2
+            : r.left;
+      return { left: clamp(ideal, pw, vw) };
     }
 
     function verticalStyle(): React.CSSProperties {
-      if (popoverAlign === "end") {
-        const idealBottom = vh - (r.top + r.height);
-        return { bottom: Math.max(VIEWPORT_MARGIN, idealBottom) };
-      }
-      if (popoverAlign === "center") {
-        // Set top to target's vertical center — motion y="-50%" handles the offset
-        const centerY = r.top + r.height / 2;
-        return { top: centerY };
-      }
-      return { top: Math.max(VIEWPORT_MARGIN, Math.min(r.top, vh - ph - VIEWPORT_MARGIN)) };
+      const ideal =
+        popoverAlign === "end"
+          ? r.top + r.height - ph
+          : popoverAlign === "center"
+            ? r.top + r.height / 2 - ph / 2
+            : r.top;
+      return { top: clamp(ideal, ph, vh) };
     }
 
-    // Whether the popover needs CSS-precise centering via motion x/y="-50%"
-    const centerX = (side === "top" || side === "bottom") && popoverAlign === "center";
-    const centerY = (side === "right" || side === "left") && popoverAlign === "center";
-
-    // Compute position with cross-axis alignment + clamping
+    // Main-axis offsets are clamped the same way: when the highlight leaves
+    // too little room, the popover overlaps it instead of leaving the screen.
     switch (side) {
       case "bottom":
         return {
-          style: { top: r.top + r.height + pad + gap, ...horizontalStyle() },
+          style: { top: clamp(r.top + r.height + pad + gap, ph, vh), ...horizontalStyle() },
           resolvedSide: side,
-          needsCenterX: centerX,
+          needsCenterX: false,
           needsCenterY: false,
         };
       case "top":
         return {
-          style: { bottom: vh - r.top + pad + gap, ...horizontalStyle() },
+          style: { top: clamp(r.top - pad - gap - ph, ph, vh), ...horizontalStyle() },
           resolvedSide: side,
-          needsCenterX: centerX,
+          needsCenterX: false,
           needsCenterY: false,
         };
       case "right":
         return {
-          style: { left: r.left + r.width + pad + gap, ...verticalStyle() },
+          style: { left: clamp(r.left + r.width + pad + gap, pw, vw), ...verticalStyle() },
           resolvedSide: side,
           needsCenterX: false,
-          needsCenterY: centerY,
+          needsCenterY: false,
         };
       case "left":
         return {
-          style: { right: vw - r.left + pad + gap, ...verticalStyle() },
+          style: { left: clamp(r.left - pad - gap - pw, pw, vw), ...verticalStyle() },
           resolvedSide: side,
           needsCenterX: false,
-          needsCenterY: centerY,
+          needsCenterY: false,
         };
     }
   }, [rect, popoverSide, popoverAlign, popoverSize, popoverPosition]);
@@ -788,14 +819,14 @@ export function TourOverlay() {
       <AnimatePresence mode="wait">
         {rect && currentStep && !isTransitioning && (
           <motion.div
-            ref={popoverRef}
+            ref={setPopoverNode}
             key={`step-${instanceKey}-${currentStepIndex}`}
             role="dialog"
             aria-modal="true"
             aria-label={currentStep.title}
             tabIndex={-1}
             className={cn(
-              "fixed z-[60] w-80 max-w-[calc(100vw-2rem)]",
+              "fixed z-[60] w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-2rem)] overflow-y-auto",
               "bg-popover text-popover-foreground",
               "rounded-2xl p-4 shadow-2xl ring-1 ring-foreground/5",
               "flex flex-col gap-3",

@@ -21,6 +21,7 @@ import { ROUTES, userPath, communityPath } from "@/lib/routes"
 import { ATTESTATION_TYPES, ATTESTATION_TYPE_LIST, type AttestationType } from "@/lib/attestations/definitions"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useActivityFeed } from "@/hooks/use-activity-feed"
+import { useIsMobile } from "@/hooks/use-mobile"
 
 import { AttestationBadge } from "@/components/attestation/badge"
 import { UserLink } from "@/components/activity/event-feed"
@@ -186,14 +187,14 @@ function ActivityTypeBadge({ kind }: { kind: GlobalActivityEvent["kind"] }) {
 
 function AttestationEventCard({ event }: { event: AttestationEvent }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-      <div className="flex items-center gap-2 min-w-0 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex max-w-full items-center gap-2 min-w-0 text-sm">
         <UserLink user={event.fromUser} />
         <ArrowUpRight className="size-3 shrink-0 text-amber-500" />
         <UserLink user={event.toUser} />
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <Badge
           variant={event.stance === "against" ? "destructive" : "positive"}
           className="text-[10px] px-1.5 py-0"
@@ -212,13 +213,13 @@ function AttestationEventCard({ event }: { event: AttestationEvent }) {
 
 function UserJoinedEventCard({ event }: { event: UserJoinedEvent }) {
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-      <div className="flex items-center gap-2 min-w-0 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex max-w-full items-center gap-2 min-w-0 text-sm">
         <UserLink user={event.user} />
         <span className="text-muted-foreground shrink-0">joined the platform</span>
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <ActivityTypeBadge kind="user_joined" />
         <span className="text-xs text-muted-foreground">
           {formatRelativeTime(event.createdAt)}
@@ -241,8 +242,8 @@ function CommunityCreatedEventCard({ event }: { event: CommunityCreatedEvent }) 
   )
 
   return (
-    <div className="flex items-center justify-between gap-3 rounded-lg border border-border/60 p-3">
-      <div className="flex items-center gap-2 min-w-0 text-sm">
+    <div className="flex flex-col items-start gap-2 rounded-lg border border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <div className="flex max-w-full items-center gap-2 min-w-0 text-sm">
         <UserLink user={event.creator} />
         <span className="text-muted-foreground shrink-0">created</span>
         {communityHref ? (
@@ -256,7 +257,7 @@ function CommunityCreatedEventCard({ event }: { event: CommunityCreatedEvent }) 
         )}
       </div>
 
-      <div className="flex items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
         <ActivityTypeBadge kind="community_created" />
         <span className="text-xs text-muted-foreground">
           {formatRelativeTime(event.createdAt)}
@@ -293,6 +294,8 @@ function DateRangePicker({
   onChange: (from: Date | undefined, to: Date | undefined) => void
 }) {
   const hasRange = Boolean(from || to)
+  // Two months side by side are wider than a phone screen.
+  const isMobile = useIsMobile()
 
   const label = from && to
     ? `${formatDateLabel(from)} – ${formatDateLabel(to)}`
@@ -318,7 +321,7 @@ function DateRangePicker({
           mode="range"
           selected={from || to ? { from, to } : undefined}
           onSelect={(range) => onChange(range?.from, range?.to)}
-          numberOfMonths={2}
+          numberOfMonths={isMobile ? 1 : 2}
           disabled={{ after: new Date() }}
         />
       </PopoverContent>
