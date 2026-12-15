@@ -20,13 +20,14 @@ import { injected, coinbaseWallet } from "wagmi/connectors";
 import { connectorsForWallets, getWalletConnectConnector } from "@rainbow-me/rainbowkit";
 import {
   baseAccount,
+  injectedWallet,
   metaMaskWallet,
   rainbowWallet,
   safeWallet,
   walletConnectWallet,
 } from "@rainbow-me/rainbowkit/wallets";
 import { INTUITION_CHAIN } from "@/lib/intuition/config";
-import { isMobileBrowserWithoutWallet } from "@/lib/intuition/platform";
+import { isMobileBrowserWithoutWallet, isMobileWalletBrowser } from "@/lib/intuition/platform";
 
 /* ────────────────────────────
    Chain Definition
@@ -102,13 +103,23 @@ const metaMaskForPlatform: typeof metaMaskWallet = (params) => {
   };
 };
 
-/** RainbowKit wallet connectors (same list as RainbowKit's default). */
+/**
+ * RainbowKit wallet connectors: RainbowKit's default list, plus a direct
+ * "Browser Wallet" entry inside a wallet's in-app browser.
+ *
+ * In an in-app browser the wallet is already in the page. Connecting to it
+ * directly avoids WalletConnect, whose sessions some wallets (e.g. Rabby)
+ * limit to their built-in chains, which rules out the Intuition network.
+ * Desktop extensions are listed by RainbowKit on its own via EIP-6963.
+ */
 function buildRainbowKitConnectors(walletConnectProjectId: string) {
+  const defaults = [safeWallet, rainbowWallet, baseAccount, metaMaskForPlatform, walletConnectWallet];
+
   return connectorsForWallets(
     [
       {
         groupName: "Popular",
-        wallets: [safeWallet, rainbowWallet, baseAccount, metaMaskForPlatform, walletConnectWallet],
+        wallets: isMobileWalletBrowser() ? [injectedWallet, ...defaults] : defaults,
       },
     ],
     {

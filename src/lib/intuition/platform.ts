@@ -22,3 +22,18 @@ export function isMobileBrowserWithoutWallet(): boolean {
 
   return isMobile && !hasInjectedProvider;
 }
+
+/**
+ * True inside a wallet's in-app browser on a phone or tablet: a mobile
+ * browser where the wallet has injected its provider into the page.
+ */
+export function isMobileWalletBrowser(): boolean {
+  if (typeof window === "undefined") return false;
+
+  const ua = navigator.userAgent;
+  const isMobile =
+    /Android|iPhone|iPad|iPod/i.test(ua) ||
+    (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1);
+
+  return isMobile && "ethereum" in window && Boolean(window.ethereum);
+}
