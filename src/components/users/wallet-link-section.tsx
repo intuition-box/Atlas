@@ -92,7 +92,7 @@ function isUserRejection(error: unknown): boolean {
  * plus a card to connect and link a new wallet.
  */
 export function WalletLinkSection() {
-  const { data: session } = useSession();
+  const { data: session, update: refreshSession } = useSession();
   const { address: connectedAddress, isConnected, connector } = useAccount();
   const signMessage = useSignMessage();
   const disconnectWallet = useDisconnect();
@@ -204,6 +204,10 @@ export function WalletLinkSection() {
     if (!mountedRef.current) return;
 
     if (linkResult.ok) {
+      // The session carries the linked wallet address, and publishing reads it
+      // from there. It otherwise only refreshes when the window regains focus,
+      // which never happens in a wallet's in-app browser (no app switch).
+      void refreshSession();
       await fetchWallets();
       setStatus({ type: "success", message: "Wallet linked!", address: addr });
       setTimeout(() => {
@@ -212,7 +216,7 @@ export function WalletLinkSection() {
     } else {
       setStatus({ type: "error", message: "Failed to link wallet", address: addr });
     }
-  }, [signMessage, connector, fetchWallets]);
+  }, [signMessage, connector, fetchWallets, refreshSession]);
 
   /* ────────── Auto-link after connect ────────── */
 
@@ -249,6 +253,7 @@ export function WalletLinkSection() {
       if (connectedAddress?.toLowerCase() === address.toLowerCase()) {
         disconnectWallet.mutate();
       }
+      void refreshSession();
       setStatus({ type: "success", message: "Wallet unlinked", address });
       setTimeout(async () => {
         if (!mountedRef.current) return;
@@ -258,7 +263,7 @@ export function WalletLinkSection() {
     } else {
       setStatus({ type: "error", message: "Failed to unlink wallet", address });
     }
-  }, [connectedAddress, disconnectWallet, fetchWallets]);
+  }, [connectedAddress, disconnectWallet, fetchWallets, refreshSession]);
 
   /* ────────── Render ────────── */
 
