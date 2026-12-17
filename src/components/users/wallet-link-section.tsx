@@ -11,6 +11,7 @@ import { WalletNotice } from "@/components/attestation/wallet-notice";
 import { useWalletIntuitionNotice } from "@/hooks/use-wallet-intuition-notice";
 
 import { apiGet, apiPost } from "@/lib/api/client";
+import { trace, describeError } from "@/lib/intuition/trace"; // TEMPORARY diagnostics
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { EncryptedText } from "@/components/ui/encrypted-text";
@@ -137,12 +138,14 @@ export function WalletLinkSection() {
   const linkWallet = useCallback(async (addr: string) => {
     if (!mountedRef.current) return;
     setStatus({ type: "linking", message: "Requesting message…", address: addr });
+    trace("link:start", { visibility: document.visibilityState });
 
     // 1. Request message
     const msgResult = await apiPost<RequestMessageResponse>(
       "/api/wallet/request-message",
       { address: addr },
     );
+    trace("link:message", { ok: msgResult.ok, mounted: mountedRef.current });
     if (!msgResult.ok) {
       if (mountedRef.current) {
         setStatus({ type: "error", message: "Failed to request message", address: addr });
@@ -166,6 +169,7 @@ export function WalletLinkSection() {
         // (e.g. it does not know the Intuition network), which makes wagmi
         // refuse to sign. Ownership proofs are not chain-specific, so ask the
         // wallet directly instead.
+        trace("link:sign-direct", { reason: error instanceof Error ? error.name : "unknown" }); // TEMPORARY
         const provider = (await connector.getProvider()) as {
           request: (args: { method: string; params: unknown[] }) => Promise<unknown>;
         };
@@ -176,7 +180,9 @@ export function WalletLinkSection() {
         if (typeof result !== "string") throw new Error("Wallet returned an invalid signature");
         signature = result;
       }
+      trace("link:signed", { mounted: mountedRef.current });
     } catch (error) {
+      trace("link:sign-error", { error: describeError(error) });
       if (mountedRef.current) {
         setStatus({
           type: "error",
@@ -198,6 +204,7 @@ export function WalletLinkSection() {
       signature,
     });
 
+    trace("link:result", { ok: linkResult.ok, mounted: mountedRef.current, error: linkResult.ok ? undefined : describeError(linkResult.error) });
     if (!mountedRef.current) return;
 
     if (linkResult.ok) {
