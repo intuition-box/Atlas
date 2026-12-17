@@ -19,7 +19,8 @@ const BodySchema = z.object({
     .min(1)
     .max(500)
     .refine(
-      (items) => new Set(items.map((i) => i.attestationId)).size === items.length,
+      (items) =>
+        new Set(items.map((i) => i.attestationId)).size === items.length,
       { message: "Duplicate attestation IDs" },
     ),
 });
@@ -58,17 +59,20 @@ type UpdatedRow = {
  *
  * Idempotent: already-minted, revoked or foreign items are returned in `skipped`.
  */
-export const POST = api(BodySchema, async (ctx) => {
-  const { viewerId, json } = ctx;
-  const { items } = json;
+export const POST = api(
+  BodySchema,
+  async (ctx) => {
+    const { viewerId, json } = ctx;
+    const { items } = json;
 
-  const values = Prisma.join(
-    items.map(
-      (i) => Prisma.sql`(${i.attestationId}, ${i.txHash}, ${i.onchainId ?? null})`,
-    ),
-  );
+    const values = Prisma.join(
+      items.map(
+        (i) =>
+          Prisma.sql`(${i.attestationId}, ${i.txHash}, ${i.onchainId ?? null})`,
+      ),
+    );
 
-  const rows = await db.$queryRaw<UpdatedRow[]>`
+    const rows = await db.$queryRaw<UpdatedRow[]>`
     UPDATE "Attestation" AS a
     SET "mintedAt" = NOW(),
         "mintTxHash" = v."txHash",
@@ -81,32 +85,36 @@ export const POST = api(BodySchema, async (ctx) => {
     RETURNING a."id", a."mintedAt", a."mintTxHash", a."onchainId"
   `;
 
-  if (rows.length === 0) {
-    const alreadyMinted = await db.attestation.count({
-      where: {
-        id: { in: items.map((i) => i.attestationId) },
-        fromUserId: viewerId!,
-        mintedAt: { not: null },
-      },
-    });
-    if (alreadyMinted === 0) {
-      return errJson({
-        code: "NOT_FOUND",
-        message: "No valid attestations found to mint",
-        status: 404,
+    if (rows.length === 0) {
+      const alreadyMinted = await db.attestation.count({
+        where: {
+          id: { in: items.map((i) => i.attestationId) },
+          fromUserId: viewerId!,
+          mintedAt: { not: null },
+        },
       });
+      if (alreadyMinted === 0) {
+        return errJson({
+          code: "NOT_FOUND",
+          message: "No valid attestations found to mint",
+          status: 404,
+        });
+      }
     }
-  }
 
-  const mintedIds = new Set(rows.map((r) => r.id));
+    const mintedIds = new Set(rows.map((r) => r.id));
 
-  return okJson<BatchMintOk>({
-    minted: rows.map((r) => ({
-      id: r.id,
-      mintedAt: r.mintedAt.toISOString(),
-      mintTxHash: r.mintTxHash,
-      onchainId: r.onchainId,
-    })),
-    skipped: items.map((i) => i.attestationId).filter((id) => !mintedIds.has(id)),
-  });
-}, { auth: "onboarded" });
+    return okJson<BatchMintOk>({
+      minted: rows.map((r) => ({
+        id: r.id,
+        mintedAt: r.mintedAt.toISOString(),
+        mintTxHash: r.mintTxHash,
+        onchainId: r.onchainId,
+      })),
+      skipped: items
+        .map((i) => i.attestationId)
+        .filter((id) => !mintedIds.has(id)),
+    });
+  },
+  { auth: "onboarded" },
+);
