@@ -124,6 +124,45 @@ const publicClient: PublicClient = createPublicClient({
   transport: http(INTUITION_CHAIN.rpcUrls.default.http[0]),
 });
 
+/**
+ * Find the transaction of the first deposit `sender` made into each vault,
+ * from the MultiVault `Deposited` events. Used to recover the publish
+ * transaction of positions that are onchain but were never saved.
+ * Vaults whose lookup fails are absent from the result.
+ */
+async function findFirstDepositTxHashes(
+  sender: Address,
+  vaultIds: `0x${string}`[],
+): Promise<Map<string, `0x${string}`>> {
+  const found = new Map<string, `0x${string}`>();
+  const CHUNK = 50;
+
+  for (let start = 0; start < vaultIds.length; start += CHUNK) {
+    const chunk = vaultIds.slice(start, start + CHUNK);
+    try {
+      const logs = await publicClient.getContractEvents({
+        address: MULTIVAULT_ADDRESS,
+        abi: MultiVaultAbi,
+        eventName: "Deposited",
+        args: { sender, termId: chunk },
+        fromBlock: BigInt(0),
+        toBlock: "latest",
+      });
+      // Logs come in chain order: keep the earliest deposit per vault.
+      for (const log of logs) {
+        const termId = log.args.termId?.toLowerCase();
+        if (termId && log.transactionHash && !found.has(termId)) {
+          found.set(termId, log.transactionHash);
+        }
+      }
+    } catch {
+      // Best effort: the items still sync, without a transaction hash.
+    }
+  }
+
+  return found;
+}
+
 /** Require a connected wallet client — throws if unavailable. */
 function requireWalletClient(): WalletClient {
   if (!INTUITION_ENABLED) {
@@ -745,19 +784,32 @@ export async function batchCreateAttestations(
     }
 
     // ── Step 7: Compute termId for every item deterministically ──
-    const resultItems = items.map((item, i) => {
+    const onchainIds = items.map((item, i) => {
       const termId = existingTermIds.get(i)
         ?? calculateTripleId(subjectIds[i]!, predicateIdsArr[i]!, objectIds[i]!);
-      const onchainId = item.stance === "against"
-        ? (counterTermIds.get(i) ?? calculateCounterTripleId(termId as `0x${string}`))
-        : termId;
-      return {
-        attestationId: item.attestationId,
-        onchainId: String(onchainId),
-        // Already-held positions were published by an earlier transaction.
-        txHash: alreadyHeld.has(i) ? null : triplesTxHash,
-      };
+      return String(
+        item.stance === "against"
+          ? (counterTermIds.get(i) ?? calculateCounterTripleId(termId as `0x${string}`))
+          : termId,
+      ) as `0x${string}`;
     });
+
+    // Already-held positions were published by an earlier transaction:
+    // recover it from the wallet's first deposit into that vault.
+    const earlierTxHashes = alreadyHeld.size > 0
+      ? await findFirstDepositTxHashes(
+          fromAddress,
+          [...alreadyHeld].map((i) => onchainIds[i]!),
+        )
+      : new Map<string, `0x${string}`>();
+
+    const resultItems = items.map((item, i) => ({
+      attestationId: item.attestationId,
+      onchainId: onchainIds[i]!,
+      txHash: alreadyHeld.has(i)
+        ? (earlierTxHashes.get(onchainIds[i]!.toLowerCase()) ?? null)
+        : triplesTxHash,
+    }));
 
     if (!triplesTxHash && alreadyHeld.size === 0) {
       throw new IntuitionError(
