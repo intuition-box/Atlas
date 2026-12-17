@@ -566,14 +566,33 @@ export async function batchCreateAttestations(
       }
     }
 
+    // Items whose position this wallet already holds were published before,
+    // e.g. by a publish whose database save failed. Skip them so they are not
+    // paid for twice; they are still returned so the caller can sync them.
+    const alreadyHeld = new Set<number>();
+    await Promise.all(
+      [...existingIndices].map(async (i) => {
+        const termId = existingTermIds.get(i)! as `0x${string}`;
+        const vaultId = items[i]!.stance === "against"
+          ? (calculateCounterTripleId(termId) as `0x${string}`)
+          : termId;
+        const shares = await multiVaultMaxRedeem(readConfig, {
+          args: [fromAddress, vaultId, curveId],
+        }).catch(() => BigInt(0));
+        if (shares > BigInt(0)) alreadyHeld.add(i);
+      }),
+    );
+    const againstToPublish = againstIndices.filter((i) => !alreadyHeld.has(i));
+
     // Balance check
     const newIndices = items.map((_, i) => i).filter((i) => !existingIndices.has(i));
+    const existingToDeposit = [...existingIndices].filter(
+      (i) => !alreadyHeld.has(i) && items[i]?.stance !== "against",
+    );
     const createTriplesTotal = newIndices.reduce((sum, i) => sum + deposits[i]!, BigInt(0));
-    const existingDepositTotal = [...existingIndices]
-      .filter((i) => items[i]?.stance !== "against")
-      .reduce((sum, i) => sum + deposits[i]!, BigInt(0));
+    const existingDepositTotal = existingToDeposit.reduce((sum, i) => sum + deposits[i]!, BigInt(0));
     let againstDepositTotal = BigInt(0);
-    for (const i of againstIndices) {
+    for (const i of againstToPublish) {
       const item = items[i]!;
       const deposit = item.depositAmount && item.depositAmount >= minTripleCost
         ? item.depositAmount
@@ -609,7 +628,7 @@ export async function batchCreateAttestations(
     }
 
     // ── Step 6b: Batch-deposit into existing "for" triples (0–1 signature) ──
-    if (existingIndices.size > 0) {
+    if (existingToDeposit.length > 0) {
       const forDepositTermIds: `0x${string}`[] = [];
       const forDepositCurveIds: bigint[] = [];
       const forDepositAssets: bigint[] = [];
@@ -621,8 +640,7 @@ export async function batchCreateAttestations(
       const counterRedeemShares: bigint[] = [];
       const counterRedeemMinAssets: bigint[] = [];
 
-      for (const i of existingIndices) {
-        if (items[i]?.stance === "against") continue;
+      for (const i of existingToDeposit) {
 
         const termId = existingTermIds.get(i)! as `0x${string}`;
         const counterTermId = calculateCounterTripleId(termId);
@@ -666,14 +684,14 @@ export async function batchCreateAttestations(
     // ── Step 6c: Oppose — batch-redeem "for" + batch-deposit counter vault ──
     const counterTermIds = new Map<number, string>();
 
-    if (againstIndices.length > 0) {
+    if (againstToPublish.length > 0) {
       // Collect all "for" positions that need redeeming
       const redeemTermIds: `0x${string}`[] = [];
       const redeemCurveIds: bigint[] = [];
       const redeemShares: bigint[] = [];
       const redeemMinAssets: bigint[] = [];
 
-      for (const i of againstIndices) {
+      for (const i of againstToPublish) {
         const termId = calculateTripleId(subjectIds[i]!, predicateIdsArr[i]!, objectIds[i]!);
         const counterId = calculateCounterTripleId(termId);
         counterTermIds.set(i, counterId);
@@ -728,28 +746,29 @@ export async function batchCreateAttestations(
 
     // ── Step 7: Compute termId for every item deterministically ──
     const resultItems = items.map((item, i) => {
-      if (item.stance === "against" && counterTermIds.has(i)) {
-        return { attestationId: item.attestationId, onchainId: String(counterTermIds.get(i)!) };
-      }
-      if (existingTermIds.has(i)) {
-        return { attestationId: item.attestationId, onchainId: String(existingTermIds.get(i)!) };
-      }
-      const termId = calculateTripleId(subjectIds[i]!, predicateIdsArr[i]!, objectIds[i]!);
-      return { attestationId: item.attestationId, onchainId: String(termId) };
+      const termId = existingTermIds.get(i)
+        ?? calculateTripleId(subjectIds[i]!, predicateIdsArr[i]!, objectIds[i]!);
+      const onchainId = item.stance === "against"
+        ? (counterTermIds.get(i) ?? calculateCounterTripleId(termId as `0x${string}`))
+        : termId;
+      return {
+        attestationId: item.attestationId,
+        onchainId: String(onchainId),
+        // Already-held positions were published by an earlier transaction.
+        txHash: alreadyHeld.has(i) ? null : triplesTxHash,
+      };
     });
 
-    if (!triplesTxHash) {
+    if (!triplesTxHash && alreadyHeld.size === 0) {
       throw new IntuitionError(
         "TRANSACTION_FAILED",
         "No transaction was produced. Please try again.",
       );
     }
 
-    const finalTxHash = triplesTxHash;
-
     return {
-      atomsTxHash: atomsTxHash ?? finalTxHash,
-      triplesTxHash: finalTxHash,
+      atomsTxHash: atomsTxHash ?? triplesTxHash,
+      triplesTxHash,
       items: resultItems,
     };
   } catch (error) {

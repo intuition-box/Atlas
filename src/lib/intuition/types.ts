@@ -37,11 +37,14 @@ export type BatchMintItem = {
 
 /** Result from batch minting on-chain. */
 export type BatchMintResult = {
-  atomsTxHash: string;
-  triplesTxHash: string;
+  atomsTxHash: string | null;
+  /** Null when every item was already onchain and no transaction was sent. */
+  triplesTxHash: string | null;
   items: Array<{
     attestationId: string;
     onchainId: string;
+    /** Null when this position was already held from an earlier publish. */
+    txHash: string | null;
   }>;
 };
 

@@ -252,7 +252,7 @@ export function AttestationQueuePanel() {
       }>("/api/attestation/batch-mint", {
         items: result.items.map((item) => ({
           attestationId: item.attestationId,
-          txHash: result.triplesTxHash,
+          txHash: item.txHash,
           onchainId: item.onchainId,
         })),
       });
