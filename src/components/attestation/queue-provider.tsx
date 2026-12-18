@@ -77,6 +77,12 @@ type AttestationCartContextValue = {
    API response types
 ──────────────────────────── */
 
+/**
+ * Upper bound on cart pages (100 items each): 500 items, the most
+ * /api/attestation/batch-mint saves in one call.
+ */
+const MAX_UNMINTED_PAGES = 5;
+
 type ListResponse = {
   attestations: Array<{
     id: string;
@@ -140,31 +146,41 @@ export function AttestationQueueProvider({ children }: { children: React.ReactNo
   const fetchUnminted = React.useCallback(async (userId: string, signal?: AbortSignal) => {
     setIsFetching(true);
     try {
-      const result = await apiGet<ListResponse>("/api/attestation/list", {
-        fromUserId: userId,
-        minted: "false",
-        take: 100,
-      }, { signal });
+      // Load every unminted attestation, page by page: publishing only covers
+      // what the cart holds, so a partial cart left older items behind.
+      const attestations: ListResponse["attestations"] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < MAX_UNMINTED_PAGES; page++) {
+        const result = await apiGet<ListResponse>("/api/attestation/list", {
+          fromUserId: userId,
+          minted: "false",
+          take: 100,
+          ...(cursor ? { cursor } : {}),
+        }, { signal });
 
-      if (result.ok) {
-        setUnminted(
-          result.value.attestations.map((a) => ({
-            id: a.id,
-            type: a.type as AttestationType,
-            attributeId: a.attributeId ?? null,
-            stance: (a.stance === "against" ? "against" : "for") as "for" | "against",
-            depositAmount: a.depositAmount ?? null,
-            createdAt: a.createdAt,
-            toUser: {
-              id: a.toUser.id,
-              handle: a.toUser.handle,
-              name: a.toUser.name,
-              avatarUrl: a.toUser.avatarUrl,
-              walletAddress: a.toUser.walletAddress,
-            },
-          })),
-        );
+        if (!result.ok) return;
+        attestations.push(...result.value.attestations);
+        if (!result.value.nextCursor) break;
+        cursor = result.value.nextCursor;
       }
+
+      setUnminted(
+        attestations.map((a) => ({
+          id: a.id,
+          type: a.type as AttestationType,
+          attributeId: a.attributeId ?? null,
+          stance: (a.stance === "against" ? "against" : "for") as "for" | "against",
+          depositAmount: a.depositAmount ?? null,
+          createdAt: a.createdAt,
+          toUser: {
+            id: a.toUser.id,
+            handle: a.toUser.handle,
+            name: a.toUser.name,
+            avatarUrl: a.toUser.avatarUrl,
+            walletAddress: a.toUser.walletAddress,
+          },
+        })),
+      );
     } finally {
       setIsFetching(false);
     }

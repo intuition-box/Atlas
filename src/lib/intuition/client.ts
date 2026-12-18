@@ -651,6 +651,9 @@ export async function batchCreateAttestations(
 
     // ── Step 6: Batch-create only NEW triples (0–1 signature) ──
     let triplesTxHash: `0x${string}` | null = null;
+    // Transaction that holds each item's position, so every item is saved
+    // with its own transaction rather than the batch's first one.
+    const itemTxHash = new Map<number, `0x${string}`>();
 
     if (newIndices.length > 0) {
       const newSubjects = newIndices.map((i) => subjectIds[i]!);
@@ -664,6 +667,7 @@ export async function batchCreateAttestations(
         args: [newSubjects, newPredicates, newObjects, newDeposits],
         value: newTotal,
       });
+      for (const i of newIndices) itemTxHash.set(i, triplesTxHash);
     }
 
     // ── Step 6b: Batch-deposit into existing "for" triples (0–1 signature) ──
@@ -716,6 +720,7 @@ export async function batchCreateAttestations(
           args: [fromAddress, forDepositTermIds, forDepositCurveIds, forDepositAssets, forDepositMinShares],
           value: depositValue,
         });
+        for (const i of existingToDeposit) itemTxHash.set(i, depositTxHash);
         if (!triplesTxHash) triplesTxHash = depositTxHash;
       }
     }
@@ -779,6 +784,8 @@ export async function batchCreateAttestations(
           args: [fromAddress, opposeDepositTermIds, opposeDepositCurveIds, opposeDepositAssets, opposeDepositMinShares],
           value: opposeValue,
         });
+        // The "against" position lives in the counter vault deposited here.
+        for (const i of counterTermIds.keys()) itemTxHash.set(i, opposeTxHash);
         if (!triplesTxHash) triplesTxHash = opposeTxHash;
       }
     }
@@ -808,7 +815,7 @@ export async function batchCreateAttestations(
       onchainId: onchainIds[i]!,
       txHash: alreadyHeld.has(i)
         ? (earlierTxHashes.get(onchainIds[i]!.toLowerCase()) ?? null)
-        : triplesTxHash,
+        : (itemTxHash.get(i) ?? triplesTxHash),
     }));
 
     if (!triplesTxHash && alreadyHeld.size === 0) {
