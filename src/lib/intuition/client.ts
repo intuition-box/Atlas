@@ -124,6 +124,45 @@ const publicClient: PublicClient = createPublicClient({
   transport: http(INTUITION_CHAIN.rpcUrls.default.http[0]),
 });
 
+/**
+ * Find the transaction of the first deposit `sender` made into each vault,
+ * from the MultiVault `Deposited` events. Used to recover the publish
+ * transaction of positions that are onchain but were never saved.
+ * Vaults whose lookup fails are absent from the result.
+ */
+async function findFirstDepositTxHashes(
+  sender: Address,
+  vaultIds: `0x${string}`[],
+): Promise<Map<string, `0x${string}`>> {
+  const found = new Map<string, `0x${string}`>();
+  const CHUNK = 50;
+
+  for (let start = 0; start < vaultIds.length; start += CHUNK) {
+    const chunk = vaultIds.slice(start, start + CHUNK);
+    try {
+      const logs = await publicClient.getContractEvents({
+        address: MULTIVAULT_ADDRESS,
+        abi: MultiVaultAbi,
+        eventName: "Deposited",
+        args: { sender, termId: chunk },
+        fromBlock: BigInt(0),
+        toBlock: "latest",
+      });
+      // Logs come in chain order: keep the earliest deposit per vault.
+      for (const log of logs) {
+        const termId = log.args.termId?.toLowerCase();
+        if (termId && log.transactionHash && !found.has(termId)) {
+          found.set(termId, log.transactionHash);
+        }
+      }
+    } catch {
+      // Best effort: the items still sync, without a transaction hash.
+    }
+  }
+
+  return found;
+}
+
 /** Require a connected wallet client — throws if unavailable. */
 function requireWalletClient(): WalletClient {
   if (!INTUITION_ENABLED) {
@@ -566,14 +605,33 @@ export async function batchCreateAttestations(
       }
     }
 
+    // Items whose position this wallet already holds were published before,
+    // e.g. by a publish whose database save failed. Skip them so they are not
+    // paid for twice; they are still returned so the caller can sync them.
+    const alreadyHeld = new Set<number>();
+    await Promise.all(
+      [...existingIndices].map(async (i) => {
+        const termId = existingTermIds.get(i)! as `0x${string}`;
+        const vaultId = items[i]!.stance === "against"
+          ? (calculateCounterTripleId(termId) as `0x${string}`)
+          : termId;
+        const shares = await multiVaultMaxRedeem(readConfig, {
+          args: [fromAddress, vaultId, curveId],
+        }).catch(() => BigInt(0));
+        if (shares > BigInt(0)) alreadyHeld.add(i);
+      }),
+    );
+    const againstToPublish = againstIndices.filter((i) => !alreadyHeld.has(i));
+
     // Balance check
     const newIndices = items.map((_, i) => i).filter((i) => !existingIndices.has(i));
+    const existingToDeposit = [...existingIndices].filter(
+      (i) => !alreadyHeld.has(i) && items[i]?.stance !== "against",
+    );
     const createTriplesTotal = newIndices.reduce((sum, i) => sum + deposits[i]!, BigInt(0));
-    const existingDepositTotal = [...existingIndices]
-      .filter((i) => items[i]?.stance !== "against")
-      .reduce((sum, i) => sum + deposits[i]!, BigInt(0));
+    const existingDepositTotal = existingToDeposit.reduce((sum, i) => sum + deposits[i]!, BigInt(0));
     let againstDepositTotal = BigInt(0);
-    for (const i of againstIndices) {
+    for (const i of againstToPublish) {
       const item = items[i]!;
       const deposit = item.depositAmount && item.depositAmount >= minTripleCost
         ? item.depositAmount
@@ -593,6 +651,9 @@ export async function batchCreateAttestations(
 
     // ── Step 6: Batch-create only NEW triples (0–1 signature) ──
     let triplesTxHash: `0x${string}` | null = null;
+    // Transaction that holds each item's position, so every item is saved
+    // with its own transaction rather than the batch's first one.
+    const itemTxHash = new Map<number, `0x${string}`>();
 
     if (newIndices.length > 0) {
       const newSubjects = newIndices.map((i) => subjectIds[i]!);
@@ -606,10 +667,11 @@ export async function batchCreateAttestations(
         args: [newSubjects, newPredicates, newObjects, newDeposits],
         value: newTotal,
       });
+      for (const i of newIndices) itemTxHash.set(i, triplesTxHash);
     }
 
     // ── Step 6b: Batch-deposit into existing "for" triples (0–1 signature) ──
-    if (existingIndices.size > 0) {
+    if (existingToDeposit.length > 0) {
       const forDepositTermIds: `0x${string}`[] = [];
       const forDepositCurveIds: bigint[] = [];
       const forDepositAssets: bigint[] = [];
@@ -621,8 +683,7 @@ export async function batchCreateAttestations(
       const counterRedeemShares: bigint[] = [];
       const counterRedeemMinAssets: bigint[] = [];
 
-      for (const i of existingIndices) {
-        if (items[i]?.stance === "against") continue;
+      for (const i of existingToDeposit) {
 
         const termId = existingTermIds.get(i)! as `0x${string}`;
         const counterTermId = calculateCounterTripleId(termId);
@@ -659,6 +720,7 @@ export async function batchCreateAttestations(
           args: [fromAddress, forDepositTermIds, forDepositCurveIds, forDepositAssets, forDepositMinShares],
           value: depositValue,
         });
+        for (const i of existingToDeposit) itemTxHash.set(i, depositTxHash);
         if (!triplesTxHash) triplesTxHash = depositTxHash;
       }
     }
@@ -666,14 +728,14 @@ export async function batchCreateAttestations(
     // ── Step 6c: Oppose — batch-redeem "for" + batch-deposit counter vault ──
     const counterTermIds = new Map<number, string>();
 
-    if (againstIndices.length > 0) {
+    if (againstToPublish.length > 0) {
       // Collect all "for" positions that need redeeming
       const redeemTermIds: `0x${string}`[] = [];
       const redeemCurveIds: bigint[] = [];
       const redeemShares: bigint[] = [];
       const redeemMinAssets: bigint[] = [];
 
-      for (const i of againstIndices) {
+      for (const i of againstToPublish) {
         const termId = calculateTripleId(subjectIds[i]!, predicateIdsArr[i]!, objectIds[i]!);
         const counterId = calculateCounterTripleId(termId);
         counterTermIds.set(i, counterId);
@@ -722,34 +784,50 @@ export async function batchCreateAttestations(
           args: [fromAddress, opposeDepositTermIds, opposeDepositCurveIds, opposeDepositAssets, opposeDepositMinShares],
           value: opposeValue,
         });
+        // The "against" position lives in the counter vault deposited here.
+        for (const i of counterTermIds.keys()) itemTxHash.set(i, opposeTxHash);
         if (!triplesTxHash) triplesTxHash = opposeTxHash;
       }
     }
 
     // ── Step 7: Compute termId for every item deterministically ──
-    const resultItems = items.map((item, i) => {
-      if (item.stance === "against" && counterTermIds.has(i)) {
-        return { attestationId: item.attestationId, onchainId: String(counterTermIds.get(i)!) };
-      }
-      if (existingTermIds.has(i)) {
-        return { attestationId: item.attestationId, onchainId: String(existingTermIds.get(i)!) };
-      }
-      const termId = calculateTripleId(subjectIds[i]!, predicateIdsArr[i]!, objectIds[i]!);
-      return { attestationId: item.attestationId, onchainId: String(termId) };
+    const onchainIds = items.map((item, i) => {
+      const termId = existingTermIds.get(i)
+        ?? calculateTripleId(subjectIds[i]!, predicateIdsArr[i]!, objectIds[i]!);
+      return String(
+        item.stance === "against"
+          ? (counterTermIds.get(i) ?? calculateCounterTripleId(termId as `0x${string}`))
+          : termId,
+      ) as `0x${string}`;
     });
 
-    if (!triplesTxHash) {
+    // Already-held positions were published by an earlier transaction:
+    // recover it from the wallet's first deposit into that vault.
+    const earlierTxHashes = alreadyHeld.size > 0
+      ? await findFirstDepositTxHashes(
+          fromAddress,
+          [...alreadyHeld].map((i) => onchainIds[i]!),
+        )
+      : new Map<string, `0x${string}`>();
+
+    const resultItems = items.map((item, i) => ({
+      attestationId: item.attestationId,
+      onchainId: onchainIds[i]!,
+      txHash: alreadyHeld.has(i)
+        ? (earlierTxHashes.get(onchainIds[i]!.toLowerCase()) ?? null)
+        : (itemTxHash.get(i) ?? triplesTxHash),
+    }));
+
+    if (!triplesTxHash && alreadyHeld.size === 0) {
       throw new IntuitionError(
         "TRANSACTION_FAILED",
         "No transaction was produced. Please try again.",
       );
     }
 
-    const finalTxHash = triplesTxHash;
-
     return {
-      atomsTxHash: atomsTxHash ?? finalTxHash,
-      triplesTxHash: finalTxHash,
+      atomsTxHash: atomsTxHash ?? triplesTxHash,
+      triplesTxHash,
       items: resultItems,
     };
   } catch (error) {

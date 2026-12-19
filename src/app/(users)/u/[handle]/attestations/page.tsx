@@ -720,12 +720,12 @@ export default function AttestationsPage() {
 
       // Persist mint results to DB
       const persistResult = await apiPost<{
-        minted: Array<{ id: string; mintedAt: string; mintTxHash: string; onchainId: string | null }>
+        minted: Array<{ id: string; mintedAt: string; mintTxHash: string | null; onchainId: string | null }>
         skipped: string[]
       }>("/api/attestation/batch-mint", {
         items: result.items.map((item) => ({
           attestationId: item.attestationId,
-          txHash: result.triplesTxHash,
+          txHash: item.txHash,
           onchainId: item.onchainId,
         })),
       })
@@ -744,12 +744,11 @@ export default function AttestationsPage() {
       const mintedById = new Map(
         persistResult.value.minted.map((m) => [m.id, m]),
       )
-      const txHash = result.triplesTxHash
       setLocalItems((prev) =>
         prev.map((a) => {
           const minted = mintedById.get(a.id)
           if (!minted) return a
-          return { ...a, mintedAt: new Date().toISOString(), mintTxHash: txHash, onchainId: minted.onchainId }
+          return { ...a, mintedAt: minted.mintedAt, mintTxHash: minted.mintTxHash, onchainId: minted.onchainId }
         }),
       )
 
