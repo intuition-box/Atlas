@@ -504,8 +504,8 @@ function ApplicationDialog({
         }
       }}
     >
-      <DialogContent className="sm:max-w-3xl [&_a:focus-visible]:outline-none [&_button:focus-visible]:outline-none [&_a:focus-visible]:ring-0 [&_button:focus-visible]:ring-0" showCloseButton={false} initialFocus={false}>
-        <div className="flex items-start gap-3">
+      <DialogContent className="grid-cols-[minmax(0,1fr)] sm:max-w-3xl [&_a:focus-visible]:outline-none [&_button:focus-visible]:outline-none [&_a:focus-visible]:ring-0 [&_button:focus-visible]:ring-0" showCloseButton={false} initialFocus={false}>
+        <div className="flex min-w-0 flex-wrap items-start gap-3">
           {active && (
             <Link
               href={userPath(active.user.handle)}
@@ -515,17 +515,17 @@ function ApplicationDialog({
             </Link>
           )}
 
-          <DialogHeader className="flex-1 min-w-0">
-            <DialogTitle>
+          <DialogHeader className="min-w-0 flex-1 basis-48">
+            <DialogTitle className="break-words [overflow-wrap:anywhere]">
               {active ? `${getDisplayName(active.user)}'s application` : "Application"}
             </DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="break-words [overflow-wrap:anywhere]">
               {active ? `Submitted on ${formatDate(active.createdAt)} by @${active.user.handle}` : ""}
             </DialogDescription>
           </DialogHeader>
 
           {active && (
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               {!isBanned && (
                 <Button
                   type="button"
@@ -563,13 +563,13 @@ function ApplicationDialog({
         </div>
 
         {active && (
-          <div className="flex flex-col gap-5">
-            <div className="rounded-lg border border-border/60 p-4 flex flex-col gap-4">
+          <div className="flex min-w-0 flex-col gap-5">
+            <div className="flex min-w-0 flex-col gap-4 rounded-lg border border-border/60 p-4">
               {parseAnswers(active.answers, questionLabels).length > 0 ? (
                 parseAnswers(active.answers, questionLabels).map(([question, answer]) => (
-                  <div key={question} className="flex flex-col gap-1">
-                    <div className="text-xs font-medium text-muted-foreground">{question}</div>
-                    <div className="text-sm whitespace-pre-wrap break-words">{answer}</div>
+                  <div key={question} className="flex min-w-0 flex-col gap-1">
+                    <div className="text-xs font-medium text-muted-foreground break-words [overflow-wrap:anywhere]">{question}</div>
+                    <div className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{answer}</div>
                   </div>
                 ))
               ) : (
@@ -588,7 +588,7 @@ function ApplicationDialog({
                   </span>
                 </div>
                 {active.reviewNote && (
-                  <div className="text-sm whitespace-pre-wrap break-words">{active.reviewNote}</div>
+                  <div className="text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{active.reviewNote}</div>
                 )}
               </div>
             )}
